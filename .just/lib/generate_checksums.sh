@@ -42,6 +42,8 @@ CLEANED_FILES=(
 	".github/workflows/cue-sync-tests.yml"
 	".github/workflows/template-sync.yml"
 	".github/workflows/wait-for-copilot-tests.yml"
+	".github/workflows/codecov.yml"
+	"codecov.yml"
 )
 
 # Drift guard (#381): CLEANED_FILES must equal the set of quoted-literal

@@ -1,0 +1,29 @@
+# Codecov configuration (validated server-side by Codecov)
+#
+# Coverage is collected by `just coverage` (.just/testing.just) and
+# uploaded by .github/workflows/codecov.yml. The kcov Cobertura report
+# already scopes coverage to the production scripts in .just/lib/ - the
+# .sh implementations the just recipes drive - so this file only tunes
+# reporting:
+coverage:
+  status:
+    project:
+      default:
+        # Compare against the base commit; a 1% threshold absorbs small
+        # shell-script churn without letting real regressions through
+        target: auto
+        threshold: 1%
+    patch:
+      # A single uncovered error-handling line swings patch numbers
+      # wildly in scripts this small - surface the number without
+      # gating PRs on it
+      default:
+        informational: true
+
+comment:
+  layout: "diff, files, footer"
+
+# Test fixtures are not production code - never count them even if a
+# future coverage tool sweeps wider than kcov's include path
+ignore:
+  - ".just/test/**"

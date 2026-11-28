@@ -4,6 +4,90 @@ This file tracks the evolution of the Git/GitHub workflow automation module.
 
 ## November 2026
 
+### v11.6 - `just coverage`: kcov recipe, Codecov OIDC upload, template-only cleanup integration (2026-11-28)
+
+**`just coverage` runs every `.just/lib/*_test.sh` suite under kcov and
+merges one Cobertura report, giving the just recipe implementations
+their first coverage signal.** kcov wraps each test harness and its PS4
+tracing follows into the in-place production scripts the harnesses
+drive, so the report measures exactly what the `just *_test` recipes
+exercise: `update_pr_body.sh` around 90%, `wait_for_copilot.sh` around
+70%, with `repo_urls.sh` and `common.sh` in between. The harnesses
+themselves (`*_test.sh`) are excluded from the report so the numbers
+reflect production code rather than self-referential test-runner
+coverage, and the recipe globs the suites so new ones are picked up
+without edits. kcov propagates each suite's exit code, so a failing
+suite fails the recipe and the CI job - coverage never masks a red
+test.
+
+**Three kcov quirks are baked into the recipe with comments, because
+each fails silently or cryptically otherwise.** First, kcov hardcodes
+`/bin/bash` as its trace interpreter and needs bash 4.2+ for
+`BASH_XTRACEFD`; on macOS that interpreter is 3.2, where kcov silently
+traces onto real stderr and reports 0% instead of failing. The recipe
+passes `--bash-parser` pointing at the bash on PATH and fails fast when
+that bash is too old (`brew install bash` on macOS; ubuntu runners
+already ship 5.x). Second, kcov select()s over its pipe descriptors,
+so an fd at or above FD_SETSIZE (1024) breaks collection - macOS's
+1048576 default soft limit lands the pipes up there and kcov aborts
+with "Failed to exchange stderr for pipe: Bad file descriptor". One
+`ulimit -n 1024` fixes it, and is a no-op on ubuntu runners whose
+default is already 1024. Third, the merged report directory is named
+`kcov-merged/` in kcov 43 but `merged-kcov-output/` in v42, so the
+recipe locates the merged cobertura.xml and copies it to a stable
+`.cache/coverage/cobertura.xml` path instead of hardcoding either name.
+
+**The upload authenticates through the Codecov GitHub App via OIDC, so
+no upload token secret exists to store or rotate.** The new
+`.github/workflows/codecov.yml` grants the job only `id-token: write`
+and `contents: read`, and codecov-action v7 exchanges the OIDC token at
+upload time. GitHub does not mint OIDC tokens for PRs from forks, but
+the action detects forks and falls back to tokenless upload for public
+repos - so PRs stay soft on upload failures (the suites already fail
+the job when they fail) while `fail_ci_if_error` turns on for pushes
+to main, where no fork caveat exists and upload regressions should
+surface. kcov itself is not in Ubuntu's apt repositories, and the first
+CI run caught the v42 prebuilt tarball being linked against jammy's
+binutils 2.38 - on the noble runner image it dies with a missing
+`libopcodes-2.38-system.so` before tracing a single line. So CI now
+builds kcov v43 from source, pinned to the release tag AND its commit
+(a moved tag fails a rev-parse check loudly), with the dependency list
+mirroring kcov's own CI - a source build is immune to the runner
+image's binutils rotation, and a `kcov --version` smoke step separates
+"the tool is broken" from "a suite is broken" in the logs. Statuses in
+root `codecov.yml` are tuned for shell code: project coverage compares
+against the base with a 1% threshold, and patch coverage is
+informational only, because a single uncovered error-handling line in
+a small script swings patch numbers wildly. One attribution caveat is
+worth knowing up front: suites that drive sandboxed copies
+(`template_update.sh` through the legacy fixtures,
+`generate_checksums.sh` through the #381 drift-guard sandboxes) show
+0% in-place because kcov cannot attribute traced lines to copied
+files - the number to watch is per-file movement on the scripts that
+do trace.
+
+**The review round hardened the edges the static read found.** The
+`ulimit` clamp is now `-S` (soft limit only) so the hard cap survives
+for the suites spawned below; the merge step documents why every entry
+under raw/ is a complete report; the total falls back to `n/a` instead
+of printing "Total: %" if kcov's coverage.json shape drifts; and
+zizmor's unpinned-tools warning on `extractions/setup-just` is gone by
+pinning `just-version` in all four workflows that use it, with a
+Renovate customManager added so the pins get bump PRs automatically.
+Regenerating the manifest also corrected stale metadata: the v11.5
+entries for `common.sh` and `template_update.sh` referenced their
+pre-squash feature-branch commits, unreachable from main - they now
+point at the squash commits on main, with the file checksums
+themselves unchanged.
+
+**All three coverage artifacts are template-only and registered in
+the #381 cleanup contract.** Derived repos lose every `*_test.sh` suite in
+`_remove_template_files`, so shipping them a coverage workflow would
+hand CI nothing to run: `.github/workflows/codecov.yml`, root
+`codecov.yml`, and the recipe inside `testing.just` (which already
+strips) all remove together, with `CLEANED_FILES` updated in lockstep
+so the drift guard in `generate_checksums.sh` stays green.
+
 ### v11.5 - BASH_EXEC green in derived repos: common.sh ships executable, syncs stop stripping the bit (2026-11-14)
 
 - Fixes issue [#449](https://github.com/fini-net/template-repo/issues/449)

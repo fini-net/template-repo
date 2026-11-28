@@ -1,0 +1,108 @@
+name: Code Coverage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.just/**'
+      - 'codecov.yml'
+      - '.github/workflows/codecov.yml'
+  pull_request:
+    paths:
+      - '.just/**'
+      - 'codecov.yml'
+      - '.github/workflows/codecov.yml'
+
+# global permissions
+permissions: {}
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    # The Codecov GitHub App authenticates the upload through OIDC, so
+    # there is no upload token secret to store or rotate. id-token:
+    # write mints the OIDC token; contents: read is the checkout.
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      # Audit (not block) egress: the Codecov CLI download, the OIDC
+      # token exchange, and the report upload span several codecov.io
+      # endpoints whose exact set moves between CLI versions, so an
+      # allowlist would silently break uploads on CLI updates. The other
+      # test workflows use the same audit policy.
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          # pinned so zizmor's unpinned-tools rule stays quiet; Renovate
+          # bumps this via the regex customManager in .github/renovate.json
+          just-version: 1.59.0
+
+      # repo_urls_test drives the real cue-sync-from-github recipe in a
+      # shimmed workspace (jq ships with the runner)
+      - name: Install CUE
+        uses: cue-lang/setup-cue@b0e30e540a2dae47304ebf16586a5b2db023b61c # v2.0.0
+
+      # kcov is not in Ubuntu's apt repositories, the v42 prebuilt
+      # tarball is linked against jammy's binutils and fails on the
+      # noble runner image with "libopcodes-2.38-system.so: cannot
+      # open shared object file", and v43 ships no prebuilt asset at
+      # all - so build v43 from source, pinned to the tag AND its
+      # commit (a moved tag fails the check loudly). Bumps are manual:
+      # update KCOV_VERSION and KCOV_COMMIT together. The dependency
+      # list mirrors kcov's own CI (.github/workflows/generic-build.sh),
+      # minus the python bits its test suite needs.
+      - name: Build and install kcov
+        env:
+          KCOV_VERSION: v43
+          KCOV_COMMIT: a39874f938ce13f7a65f253120d1ec946b349ffe
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q binutils-dev libcurl4-openssl-dev libdw-dev libiberty-dev libssl-dev cmake g++ make
+          git clone --quiet --depth 1 --branch "${KCOV_VERSION}" https://github.com/SimonKagstrom/kcov "${RUNNER_TEMP}/kcov-src"
+          cd "${RUNNER_TEMP}/kcov-src"
+          if [[ "$(git rev-parse HEAD)" != "${KCOV_COMMIT}" ]]; then
+            echo "kcov ${KCOV_VERSION} moved: expected ${KCOV_COMMIT}, got $(git rev-parse HEAD)" >&2
+            exit 1
+          fi
+          cmake -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/kcov-install" .
+          make -j"$(nproc)" install
+          echo "${RUNNER_TEMP}/kcov-install/bin" >> "${GITHUB_PATH}"
+        shell: bash
+
+      # Fail loudly here if the built binary cannot run on this image,
+      # instead of surfacing as a confusing recipe failure below
+      - name: Smoke-test kcov
+        run: kcov --version
+
+      # The recipe is the single source of truth for how suites run
+      # under kcov: scoping to .just/lib, the bash/ulimit workarounds,
+      # the merge, and the stable cobertura.xml path. Same run-via-just
+      # pattern as the other test workflows.
+      - name: Run test suites under kcov
+        run: just coverage
+
+      # GitHub does not mint OIDC tokens for PRs from forks, and
+      # bot-opened PRs (Renovate/Dependabot) get restricted tokens
+      # without id-token either; the action falls back to tokenless
+      # upload for forks, so PRs stay soft on upload failures - the
+      # suites above already fail the job when they fail. Pushes to
+      # main have no fork or bot caveat, so upload regressions
+      # surface there.
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: .cache/coverage/cobertura.xml
+          disable_search: true
+          fail_ci_if_error: ${{ github.event_name == 'push' }}

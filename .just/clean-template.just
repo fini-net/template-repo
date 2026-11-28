@@ -180,6 +180,19 @@ _remove_template_files: _on_a_branch
         rm -f ".github/workflows/wait-for-copilot-tests.yml"
     fi
 
+    # Coverage is template-only: the suites kcov traces are removed
+    # above, so a coverage workflow would have nothing to run, and the
+    # codecov config is tuned to this repo's report scope and statuses
+    if [[ -f ".github/workflows/codecov.yml" ]]; then
+        echo "Removing .github/workflows/codecov.yml"
+        rm -f ".github/workflows/codecov.yml"
+    fi
+
+    if [[ -f "codecov.yml" ]]; then
+        echo "Removing codecov.yml"
+        rm -f "codecov.yml"
+    fi
+
     # Remove test scripts
     if [[ -f ".just/lib/pr_body_test.sh" ]]; then
         echo "Removing .just/lib/pr_body_test.sh"

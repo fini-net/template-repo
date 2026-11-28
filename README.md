@@ -38,7 +38,7 @@ The [justfile](justfile) imports 11 modules from the [.just/](.just/) directory 
 - ✅ [copilot.just](.just/copilot.just) - Interactive Copilot suggestion picker, review refresh, and backup/rollback for applied suggestions
 - ✅ [repo-toml.just](.just/repo-toml.just) - Metadata extraction that generates shell variables from repository configuration
 - ✅ [template-sync.just](.just/template-sync.just) - Safe template updates preserving local customizations via multi-version checksums
-- ✅ [testing.just](.just/testing.just) - Automated test recipes for PR body logic and template sync functionality
+- ✅ [testing.just](.just/testing.just) - Automated test recipes for PR body logic and template sync functionality, plus `just coverage` to run every suite under kcov
 - ✅ [clean-template.just](.just/clean-template.just) - Strips template documentation and files for new repos
 - ✅ [pr-hook.just](.just/pr-hook.just) - Optional pre-PR hooks for project-specific automation
 
@@ -51,7 +51,7 @@ The [justfile](justfile) imports 11 modules from the [.just/](.just/) directory 
 
 ### GitHub Actions
 
-Fourteen workflows handle automation and quality, all hardened with [StepSecurity Harden-Runner](https://github.com/step-security/harden-runner) to prevent supply chain attacks:
+Fifteen workflows handle automation and quality, all hardened with [StepSecurity Harden-Runner](https://github.com/step-security/harden-runner) to prevent supply chain attacks:
 
 - ✅ [Auto-assign](.github/workflows/auto-assign.yml) - Automatically assigns issues and PRs to maintainers
 - ✅ [Checkov](.github/workflows/checkov.yml) - Security scanning for GitHub Actions workflows with SARIF output
@@ -67,6 +67,7 @@ Fourteen workflows handle automation and quality, all hardened with [StepSecurit
 - ✅ [Checksums Verification](.github/workflows/checksums-verify.yml) - Verifies CHECKSUMS.json matches all tracked files
 - ✅ [PR Body Tests](.github/workflows/pr-body-tests.yml) - Tests PR body update logic on every PR
 - ✅ [Template Sync Tests](.github/workflows/template-sync.yml) - Tests template synchronization system
+- ✅ [Code Coverage](.github/workflows/codecov.yml) - Runs all test suites under kcov and uploads a Codecov report via OIDC (no upload token)
 
 ### AI-Enhanced Development
 
@@ -83,6 +84,7 @@ Fourteen workflows handle automation and quality, all hardened with [StepSecurit
 - ✅ [PR body update tests](.just/lib/pr_body_test.sh) - Validates PR description generation logic with fixture-based test cases
 - ✅ [Template sync tests](.just/lib/template_sync_test.sh) - Tests safe template update system with fixture scenarios (update script + recipe gates)
 - ✅ [Copilot-wait tests](.just/lib/wait_for_copilot_test.sh) - Tests the shared Copilot review poll/state machine with mocked `gh` fixtures
+- ✅ [Code coverage](.just/testing.just) - `just coverage` runs every suite under kcov and merges a report scoped to the `.just/lib/` recipe implementations, uploaded to Codecov by the [codecov workflow](.github/workflows/codecov.yml)
 - ✅ [Shared utility library](.just/lib/common.sh) - Cross-platform checksum computation used by template sync
 
 ### Additional Features
