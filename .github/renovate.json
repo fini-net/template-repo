@@ -23,7 +23,7 @@
     },
     {
       "customType": "regex",
-      "managerFilePatterns": ["^\\.github/workflows/(codecov|template-sync|cue-sync-tests|cue-verify)\\.ya?ml$"],
+      "managerFilePatterns": ["^\\.github/workflows/.*\\.ya?ml$"],
       "matchStrings": ["just-version:\\s*(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "casey/just",
