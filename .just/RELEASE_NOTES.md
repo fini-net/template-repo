@@ -44,14 +44,18 @@ no upload token secret exists to store or rotate.** The new
 and `contents: read`, and codecov-action v7 exchanges the OIDC token at
 upload time. GitHub does not mint OIDC tokens for PRs from forks, but
 the action detects forks and falls back to tokenless upload for public
-repos, so `fail_ci_if_error` stays off - the suites already fail the
-job when they fail, and an upload hiccup should not paint a red herring.
-kcov itself is not in Ubuntu's apt repos and its releases publish no
-checksums file, so CI downloads the v42 tarball (newest with a prebuilt
-amd64 asset) and verifies it against a sha256 pinned inline next to the
-version - the two must be bumped together, manually, and the
-`curl -fsSL -O` plus `sha256sum -c` shape is deliberate because it is
-what Scorecard's Pinned-Dependencies check accepts (#447). Statuses in
+repos - so PRs stay soft on upload failures (the suites already fail
+the job when they fail) while `fail_ci_if_error` turns on for pushes
+to main, where no fork caveat exists and upload regressions should
+surface. kcov itself is not in Ubuntu's apt repositories, and the first
+CI run caught the v42 prebuilt tarball being linked against jammy's
+binutils 2.38 - on the noble runner image it dies with a missing
+`libopcodes-2.38-system.so` before tracing a single line. So CI now
+builds kcov v43 from source, pinned to the release tag AND its commit
+(a moved tag fails a rev-parse check loudly), with the dependency list
+mirroring kcov's own CI - a source build is immune to the runner
+image's binutils rotation, and a `kcov --version` smoke step separates
+"the tool is broken" from "a suite is broken" in the logs. Statuses in
 root `codecov.yml` are tuned for shell code: project coverage compares
 against the base with a 1% threshold, and patch coverage is
 informational only, because a single uncovered error-handling line in
@@ -62,6 +66,20 @@ worth knowing up front: suites that drive sandboxed copies
 0% in-place because kcov cannot attribute traced lines to copied
 files - the number to watch is per-file movement on the scripts that
 do trace.
+
+**The review round hardened the edges the static read found.** The
+`ulimit` clamp is now `-S` (soft limit only) so the hard cap survives
+for the suites spawned below; the merge step documents why every entry
+under raw/ is a complete report; the total falls back to `n/a` instead
+of printing "Total: %" if kcov's coverage.json shape drifts; and
+zizmor's unpinned-tools warning on `extractions/setup-just` is gone by
+pinning `just-version` in all four workflows that use it, with a
+Renovate customManager added so the pins get bump PRs automatically.
+Regenerating the manifest also corrected stale metadata: the v11.5
+entries for `common.sh` and `template_update.sh` referenced their
+pre-squash feature-branch commits, unreachable from main - they now
+point at the squash commits on main, with the file checksums
+themselves unchanged.
 
 **All three coverage artifacts are template-only and registered in
 the #381 cleanup contract.** Derived repos lose every `*_test.sh` suite in

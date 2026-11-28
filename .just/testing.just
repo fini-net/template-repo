@@ -152,9 +152,10 @@ coverage:
     # soft limit lands the pipes up there and kcov aborts with
     # "Failed to exchange stderr for pipe: Bad file descriptor".
     # Clamping to 1024 fixes that and is a no-op on ubuntu runners,
-    # whose default is already 1024.
-    if ! ulimit -n 1024; then
-        echo "{{YELLOW}}Warning: could not clamp the fd limit to 1024 - kcov may fail to collect coverage{{NORMAL}}"
+    # whose default is already 1024. -S clamps the soft limit only,
+    # leaving the hard cap intact for the suites spawned below.
+    if ! ulimit -S -n 1024; then
+        echo "{{YELLOW}}Warning: could not clamp the soft fd limit to 1024 - kcov may fail to collect coverage{{NORMAL}}"
     fi
 
     OUTDIR=".cache/coverage"
@@ -185,6 +186,9 @@ coverage:
             "$OUTDIR/raw/$suite" "$test_script"
     done
 
+    # every entry in raw/ is a complete kcov report: the set -e loop
+    # above aborts the recipe the moment any suite run fails, so by
+    # the time the merge runs, every suite has produced its report
     echo "{{BLUE}}Merging coverage...{{NORMAL}}"
     kcov --merge "$OUTDIR/merged" "$OUTDIR"/raw/*
 
@@ -199,10 +203,12 @@ coverage:
     fi
     cp "$COBERTURA" "$OUTDIR/cobertura.xml"
 
-    # the last percent_covered entry in the merged coverage.json is the
-    # overall figure (per-file entries come first)
+    # the last percent_covered entry in the merged coverage.json is
+    # the overall figure (per-file entries come first); fall back to
+    # n/a rather than printing a bare "Total: %" if the shape drifts
     REPORT_DIR="$(dirname "$COBERTURA")"
     TOTAL="$(sed -n 's/.*"percent_covered": "\([0-9.]*\)".*/\1/p' "$REPORT_DIR/coverage.json" | tail -1)"
+    TOTAL="${TOTAL:-n/a}"
 
     echo ""
     echo "{{GREEN}}Coverage collected! Total: ${TOTAL}%{{NORMAL}}"

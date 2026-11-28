@@ -42,33 +42,48 @@ jobs:
 
       - name: Install just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+        with:
+          # pinned so zizmor's unpinned-tools rule stays quiet; Renovate
+          # bumps this via the regex customManager in .github/renovate.json
+          just-version: 1.59.0
 
       # repo_urls_test drives the real cue-sync-from-github recipe in a
       # shimmed workspace (jq ships with the runner)
       - name: Install CUE
         uses: cue-lang/setup-cue@b0e30e540a2dae47304ebf16586a5b2db023b61c # v2.0.0
 
-      # kcov is not in Ubuntu's apt repositories and kcov releases
-      # publish no checksums file, so the v42 tarball (the newest
-      # release with a prebuilt amd64 asset) is verified against the
-      # sha256 pinned inline below. Bumps are manual: update the
-      # version and the sha256 together (shasum -a 256 <tarball>).
-      # The curl -O + sha256sum -c shape, not bash <(curl ...), is
-      # deliberate - it is what Scorecard's Pinned-Dependencies check
-      # accepts (#447).
-      - name: Download and verify kcov
+      # kcov is not in Ubuntu's apt repositories, the v42 prebuilt
+      # tarball is linked against jammy's binutils and fails on the
+      # noble runner image with "libopcodes-2.38-system.so: cannot
+      # open shared object file", and v43 ships no prebuilt asset at
+      # all - so build v43 from source, pinned to the tag AND its
+      # commit (a moved tag fails the check loudly). Bumps are manual:
+      # update KCOV_VERSION and KCOV_COMMIT together. The dependency
+      # list mirrors kcov's own CI (.github/workflows/generic-build.sh),
+      # minus the python bits its test suite needs.
+      - name: Build and install kcov
         env:
-          KCOV_VERSION: v42
-          KCOV_SHA256: 78aa17a5f6d27a867cc0540b1550051591d350423a1a0ef98d63c9ce7cc10f9d
+          KCOV_VERSION: v43
+          KCOV_COMMIT: a39874f938ce13f7a65f253120d1ec946b349ffe
         run: |
           set -euo pipefail
-          base="https://github.com/SimonKagstrom/kcov/releases/download/${KCOV_VERSION}"
-          cd "${RUNNER_TEMP}"
-          curl -fsSL -o kcov-amd64.tar.gz "${base}/kcov-amd64.tar.gz"
-          echo "${KCOV_SHA256}  kcov-amd64.tar.gz" | sha256sum -c -
-          tar xzf kcov-amd64.tar.gz
-          echo "${RUNNER_TEMP}/usr/local/bin" >> "${GITHUB_PATH}"
+          sudo apt-get update -q
+          sudo apt-get install -y -q binutils-dev libcurl4-openssl-dev libdw-dev libiberty-dev libssl-dev cmake g++ make
+          git clone --quiet --depth 1 --branch "${KCOV_VERSION}" https://github.com/SimonKagstrom/kcov "${RUNNER_TEMP}/kcov-src"
+          cd "${RUNNER_TEMP}/kcov-src"
+          if [[ "$(git rev-parse HEAD)" != "${KCOV_COMMIT}" ]]; then
+            echo "kcov ${KCOV_VERSION} moved: expected ${KCOV_COMMIT}, got $(git rev-parse HEAD)" >&2
+            exit 1
+          fi
+          cmake -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/kcov-install" .
+          make -j"$(nproc)" install
+          echo "${RUNNER_TEMP}/kcov-install/bin" >> "${GITHUB_PATH}"
         shell: bash
+
+      # Fail loudly here if the built binary cannot run on this image,
+      # instead of surfacing as a confusing recipe failure below
+      - name: Smoke-test kcov
+        run: kcov --version
 
       # The recipe is the single source of truth for how suites run
       # under kcov: scoping to .just/lib, the bash/ulimit workarounds,
@@ -79,13 +94,13 @@ jobs:
 
       # GitHub does not mint OIDC tokens for PRs from forks; the
       # action detects that and falls back to tokenless upload for
-      # public repos. Keep fail_ci_if_error off: the suites above
-      # already fail the job when they fail, and an upload hiccup on
-      # a fork PR should not paint a red herring.
+      # public repos, so PRs stay soft on upload failures - the
+      # suites above already fail the job when they fail. Pushes to
+      # main have no fork caveat, so upload regressions surface there.
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           files: .cache/coverage/cobertura.xml
           disable_search: true
-          fail_ci_if_error: false
+          fail_ci_if_error: ${{ github.event_name == 'push' }}
