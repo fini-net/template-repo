@@ -1,0 +1,91 @@
+name: Code Coverage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.just/**'
+      - 'codecov.yml'
+      - '.github/workflows/codecov.yml'
+  pull_request:
+    paths:
+      - '.just/**'
+      - 'codecov.yml'
+      - '.github/workflows/codecov.yml'
+
+# global permissions
+permissions: {}
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    # The Codecov GitHub App authenticates the upload through OIDC, so
+    # there is no upload token secret to store or rotate. id-token:
+    # write mints the OIDC token; contents: read is the checkout.
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      # Audit (not block) egress: the Codecov CLI download, the OIDC
+      # token exchange, and the report upload span several codecov.io
+      # endpoints whose exact set moves between CLI versions, so an
+      # allowlist would silently break uploads on CLI updates. The other
+      # test workflows use the same audit policy.
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install just
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+
+      # repo_urls_test drives the real cue-sync-from-github recipe in a
+      # shimmed workspace (jq ships with the runner)
+      - name: Install CUE
+        uses: cue-lang/setup-cue@b0e30e540a2dae47304ebf16586a5b2db023b61c # v2.0.0
+
+      # kcov is not in Ubuntu's apt repositories and kcov releases
+      # publish no checksums file, so the v42 tarball (the newest
+      # release with a prebuilt amd64 asset) is verified against the
+      # sha256 pinned inline below. Bumps are manual: update the
+      # version and the sha256 together (shasum -a 256 <tarball>).
+      # The curl -O + sha256sum -c shape, not bash <(curl ...), is
+      # deliberate - it is what Scorecard's Pinned-Dependencies check
+      # accepts (#447).
+      - name: Download and verify kcov
+        env:
+          KCOV_VERSION: v42
+          KCOV_SHA256: 78aa17a5f6d27a867cc0540b1550051591d350423a1a0ef98d63c9ce7cc10f9d
+        run: |
+          set -euo pipefail
+          base="https://github.com/SimonKagstrom/kcov/releases/download/${KCOV_VERSION}"
+          cd "${RUNNER_TEMP}"
+          curl -fsSL -o kcov-amd64.tar.gz "${base}/kcov-amd64.tar.gz"
+          echo "${KCOV_SHA256}  kcov-amd64.tar.gz" | sha256sum -c -
+          tar xzf kcov-amd64.tar.gz
+          echo "${RUNNER_TEMP}/usr/local/bin" >> "${GITHUB_PATH}"
+        shell: bash
+
+      # The recipe is the single source of truth for how suites run
+      # under kcov: scoping to .just/lib, the bash/ulimit workarounds,
+      # the merge, and the stable cobertura.xml path. Same run-via-just
+      # pattern as the other test workflows.
+      - name: Run test suites under kcov
+        run: just coverage
+
+      # GitHub does not mint OIDC tokens for PRs from forks; the
+      # action detects that and falls back to tokenless upload for
+      # public repos. Keep fail_ci_if_error off: the suites above
+      # already fail the job when they fail, and an upload hiccup on
+      # a fork PR should not paint a red herring.
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: .cache/coverage/cobertura.xml
+          disable_search: true
+          fail_ci_if_error: false

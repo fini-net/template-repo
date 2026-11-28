@@ -58,6 +58,7 @@ This repo uses `just` (command runner) for all development tasks. The workflow i
 - `just asciinema_cache_test` - Test the asciinema cache ignore guard
 - `just repo_toml_stub_test` - Test repo-toml stub sandboxing and check sentinel
 - `just compliance_test` - Test `compliance_check` heuristics (patterns extracted live from `compliance.just`)
+- `just coverage` - Run all test suites under kcov and merge a Codecov-ready report (requires `kcov` and bash 4.2+ on PATH)
 - `just release <version>` - Create a GitHub release with auto-generated notes
 - `just release_age` - Check how long ago the last release was
 - `just clean_template` - Generate a clean README from template (strips template documentation), repoint `.repo.toml` [urls] at this repo and sync its real description/topics from GitHub, and remove other files that are not required
@@ -190,6 +191,7 @@ Workflows in `.github/workflows/`:
 - **pr-body-tests.yml** - Tests PR body update logic
 - **template-sync.yml** - Tests template synchronization system
 - **wait-for-copilot-tests.yml** - Tests the shared Copilot-wait state machine
+- **codecov.yml** - Runs all test suites under kcov (`just coverage`) and uploads the merged Cobertura report to Codecov via OIDC (the GitHub App authenticates, no upload token); job needs only `id-token: write` + `contents: read`
 - **renovate-validate.yml** - Validates `.github/renovate.json` config
 - **release.yml** - Attaches signed assets (cosign bundle, checksums, SBOM, attestations, SLSA-3 provenance) to `v*` tag releases
 
@@ -205,6 +207,7 @@ The `.just/testing.just` module provides automated testing:
 - **asciinema_cache_test** - Tests the `_ensure_cache_ignored` recording guard using `.just/lib/asciinema_cache_test.sh`
 - **repo_toml_stub_test** - Tests repo-toml stub sandboxing and the `repo_toml_check` stub sentinel using `.just/lib/repo_toml_stub_test.sh`
 - **compliance_test** - Tests the `compliance_check` OpenSSF heuristics using `.just/lib/compliance_test.sh` (portable grep boundaries and media/executable classification, with patterns extracted live from `compliance.just` so recipe drift fails the suite)
+- **coverage** - Runs every `.just/lib/*_test.sh` suite under kcov and merges one Cobertura report at `.cache/coverage/cobertura.xml`, scoped to production scripts in `.just/lib/` (harnesses and sandboxed copies excluded). kcov quirks handled inside the recipe: `--bash-parser` for macOS's 3.2 `/bin/bash` (bash 4.2+ required for `BASH_XTRACEFD`), `ulimit -n 1024` for the FD_SETSIZE pipe limit, and a version-stable merge path. Template-only: the codecov workflow, root `codecov.yml`, and testing.just all strip for derived repos
 - **Test fixtures** - Located in `.just/test/fixtures/` (`pr_bodies/`, `template_sync/`, `wait_for_copilot/`, `cue_sync/`, `repo_urls/`, `asciinema_cache/`)
 
 All test recipes run via GitHub Actions on every PR to ensure core functionality works.

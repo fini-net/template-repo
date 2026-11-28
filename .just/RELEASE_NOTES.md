@@ -4,6 +4,73 @@ This file tracks the evolution of the Git/GitHub workflow automation module.
 
 ## November 2026
 
+### v11.6 - `just coverage`: kcov recipe, Codecov OIDC upload, template-only cleanup integration (2026-11-28)
+
+**`just coverage` runs every `.just/lib/*_test.sh` suite under kcov and
+merges one Cobertura report, giving the just recipe implementations
+their first coverage signal.** kcov wraps each test harness and its PS4
+tracing follows into the in-place production scripts the harnesses
+drive, so the report measures exactly what the `just *_test` recipes
+exercise: `update_pr_body.sh` around 90%, `wait_for_copilot.sh` around
+70%, with `repo_urls.sh` and `common.sh` in between. The harnesses
+themselves (`*_test.sh`) are excluded from the report so the numbers
+reflect production code rather than self-referential test-runner
+coverage, and the recipe globs the suites so new ones are picked up
+without edits. kcov propagates each suite's exit code, so a failing
+suite fails the recipe and the CI job - coverage never masks a red
+test.
+
+**Three kcov quirks are baked into the recipe with comments, because
+each fails silently or cryptically otherwise.** First, kcov hardcodes
+`/bin/bash` as its trace interpreter and needs bash 4.2+ for
+`BASH_XTRACEFD`; on macOS that interpreter is 3.2, where kcov silently
+traces onto real stderr and reports 0% instead of failing. The recipe
+passes `--bash-parser` pointing at the bash on PATH and fails fast when
+that bash is too old (`brew install bash` on macOS; ubuntu runners
+already ship 5.x). Second, kcov select()s over its pipe descriptors,
+so an fd at or above FD_SETSIZE (1024) breaks collection - macOS's
+1048576 default soft limit lands the pipes up there and kcov aborts
+with "Failed to exchange stderr for pipe: Bad file descriptor". One
+`ulimit -n 1024` fixes it, and is a no-op on ubuntu runners whose
+default is already 1024. Third, the merged report directory is named
+`kcov-merged/` in kcov 43 but `merged-kcov-output/` in v42 - the
+version CI downloads - so the recipe locates the merged cobertura.xml
+and copies it to a stable `.cache/coverage/cobertura.xml` path instead
+of hardcoding either name.
+
+**The upload authenticates through the Codecov GitHub App via OIDC, so
+no upload token secret exists to store or rotate.** The new
+`.github/workflows/codecov.yml` grants the job only `id-token: write`
+and `contents: read`, and codecov-action v7 exchanges the OIDC token at
+upload time. GitHub does not mint OIDC tokens for PRs from forks, but
+the action detects forks and falls back to tokenless upload for public
+repos, so `fail_ci_if_error` stays off - the suites already fail the
+job when they fail, and an upload hiccup should not paint a red herring.
+kcov itself is not in Ubuntu's apt repos and its releases publish no
+checksums file, so CI downloads the v42 tarball (newest with a prebuilt
+amd64 asset) and verifies it against a sha256 pinned inline next to the
+version - the two must be bumped together, manually, and the
+`curl -fsSL -O` plus `sha256sum -c` shape is deliberate because it is
+what Scorecard's Pinned-Dependencies check accepts (#447). Statuses in
+root `codecov.yml` are tuned for shell code: project coverage compares
+against the base with a 1% threshold, and patch coverage is
+informational only, because a single uncovered error-handling line in
+a small script swings patch numbers wildly. One attribution caveat is
+worth knowing up front: suites that drive sandboxed copies
+(`template_update.sh` through the legacy fixtures,
+`generate_checksums.sh` through the #381 drift-guard sandboxes) show
+0% in-place because kcov cannot attribute traced lines to copied
+files - the number to watch is per-file movement on the scripts that
+do trace.
+
+**All three coverage artifacts are template-only and registered in
+the #381 cleanup contract.** Derived repos lose every `*_test.sh` suite in
+`_remove_template_files`, so shipping them a coverage workflow would
+hand CI nothing to run: `.github/workflows/codecov.yml`, root
+`codecov.yml`, and the recipe inside `testing.just` (which already
+strips) all remove together, with `CLEANED_FILES` updated in lockstep
+so the drift guard in `generate_checksums.sh` stays green.
+
 ### v11.5 - BASH_EXEC green in derived repos: common.sh ships executable, syncs stop stripping the bit (2026-11-14)
 
 - Fixes issue [#449](https://github.com/fini-net/template-repo/issues/449)

@@ -118,3 +118,93 @@ compliance_test:
         echo "{{RED}}Some compliance heuristic tests failed{{NORMAL}}"
         exit 1
     fi
+
+# run every test suite under kcov and merge into one report, scoped to
+# the production scripts the just recipes drive (the recipe bodies in
+# .just/*.just shell out to these; just itself executes recipe bodies
+# from temp files, so kcov traces the .sh implementations the suites
+# exercise). Requires kcov (brew install kcov) and bash 4.2+ on PATH
+# (macOS ships 3.2 - brew install bash; ubuntu runners ship 5.x)
+[group('Testing/Automation')]
+coverage:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    if ! command -v kcov &>/dev/null; then
+        echo "{{RED}}Error: kcov not found - install it first: brew install kcov{{NORMAL}}"
+        exit 1
+    fi
+
+    # kcov hardcodes /bin/bash as its trace interpreter, and that bash
+    # must be 4.2+ for BASH_XTRACEFD. On macOS /bin/bash is 3.2, where
+    # kcov silently degrades to tracing onto real stderr and reports 0%
+    # instead of failing - so point kcov at the bash on PATH and fail
+    # fast when it is too old (see RELEASE_NOTES v11.6)
+    BASH_BIN="$(command -v bash)"
+    if ! "$BASH_BIN" -c '(( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2) ))'; then
+        echo "{{RED}}Error: $BASH_BIN is older than bash 4.2 - kcov tracing needs BASH_XTRACEFD{{NORMAL}}"
+        echo "{{YELLOW}}On macOS: brew install bash (the system /bin/bash is stuck on 3.2){{NORMAL}}"
+        exit 1
+    fi
+
+    # kcov select()s over its pipe descriptors, so an fd at or above
+    # FD_SETSIZE (1024) breaks collection - macOS's 1048576 default
+    # soft limit lands the pipes up there and kcov aborts with
+    # "Failed to exchange stderr for pipe: Bad file descriptor".
+    # Clamping to 1024 fixes that and is a no-op on ubuntu runners,
+    # whose default is already 1024.
+    if ! ulimit -n 1024; then
+        echo "{{YELLOW}}Warning: could not clamp the fd limit to 1024 - kcov may fail to collect coverage{{NORMAL}}"
+    fi
+
+    OUTDIR=".cache/coverage"
+    rm -rf "$OUTDIR"
+    mkdir -p "$OUTDIR/raw"
+
+    # glob every suite so new *_test.sh scripts are picked up without
+    # editing this recipe; kcov propagates each suite's exit code, so
+    # a failing suite fails this recipe through set -e
+    shopt -s nullglob
+    TESTS=(.just/lib/*_test.sh)
+    if [[ ${#TESTS[@]} -eq 0 ]]; then
+        echo "{{RED}}Error: no test suites found in .just/lib/{{NORMAL}}"
+        exit 1
+    fi
+
+    # report scope: production scripts in .just/lib only. The harnesses
+    # themselves (_test.sh) are excluded so the numbers reflect the recipe
+    # implementations, not self-referential test-runner coverage, and
+    # sandboxed copies driven by recipe-mode fixtures never match the
+    # include path (their lines simply do not count, by design)
+    for test_script in "${TESTS[@]}"; do
+        suite="$(basename "$test_script" .sh)"
+        echo "{{BLUE}}Collecting coverage: $suite...{{NORMAL}}"
+        kcov --bash-parser="$BASH_BIN" \
+            --include-path="$PWD/.just/lib" \
+            --exclude-pattern="_test.sh" \
+            "$OUTDIR/raw/$suite" "$test_script"
+    done
+
+    echo "{{BLUE}}Merging coverage...{{NORMAL}}"
+    kcov --merge "$OUTDIR/merged" "$OUTDIR"/raw/*
+
+    # the merged report directory is named differently across kcov
+    # versions (kcov-merged/ in v43, merged-kcov-output/ in v42, which
+    # is what CI downloads), so locate the single cobertura.xml and pin
+    # a stable path for the codecov workflow upload
+    COBERTURA="$(find "$OUTDIR/merged" -name cobertura.xml -print -quit)"
+    if [[ -z "$COBERTURA" ]]; then
+        echo "{{RED}}Error: merged cobertura.xml not found under $OUTDIR/merged{{NORMAL}}"
+        exit 1
+    fi
+    cp "$COBERTURA" "$OUTDIR/cobertura.xml"
+
+    # the last percent_covered entry in the merged coverage.json is the
+    # overall figure (per-file entries come first)
+    REPORT_DIR="$(dirname "$COBERTURA")"
+    TOTAL="$(sed -n 's/.*"percent_covered": "\([0-9.]*\)".*/\1/p' "$REPORT_DIR/coverage.json" | tail -1)"
+
+    echo ""
+    echo "{{GREEN}}Coverage collected! Total: ${TOTAL}%{{NORMAL}}"
+    echo "  HTML report:  $REPORT_DIR/index.html"
+    echo "  Cobertura:    $OUTDIR/cobertura.xml"
