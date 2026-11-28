@@ -191,7 +191,7 @@ Workflows in `.github/workflows/`:
 - **pr-body-tests.yml** - Tests PR body update logic
 - **template-sync.yml** - Tests template synchronization system
 - **wait-for-copilot-tests.yml** - Tests the shared Copilot-wait state machine
-- **codecov.yml** - Runs all test suites under kcov (`just coverage`) and uploads the merged Cobertura report to Codecov via OIDC (the GitHub App authenticates, no upload token); job needs only `id-token: write` + `contents: read`
+- **codecov.yml** - Runs all test suites under kcov (`just coverage`) and uploads the merged Cobertura report to Codecov via OIDC (the GitHub App authenticates, no upload token); job needs only `id-token: write` + `contents: read`. kcov v43 is built from source, pinned to the release tag and its commit - bump `KCOV_VERSION` and `KCOV_COMMIT` together
 - **renovate-validate.yml** - Validates `.github/renovate.json` config
 - **release.yml** - Attaches signed assets (cosign bundle, checksums, SBOM, attestations, SLSA-3 provenance) to `v*` tag releases
 

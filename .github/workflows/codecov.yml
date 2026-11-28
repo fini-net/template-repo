@@ -92,11 +92,13 @@ jobs:
       - name: Run test suites under kcov
         run: just coverage
 
-      # GitHub does not mint OIDC tokens for PRs from forks; the
-      # action detects that and falls back to tokenless upload for
-      # public repos, so PRs stay soft on upload failures - the
+      # GitHub does not mint OIDC tokens for PRs from forks, and
+      # bot-opened PRs (Renovate/Dependabot) get restricted tokens
+      # without id-token either; the action falls back to tokenless
+      # upload for forks, so PRs stay soft on upload failures - the
       # suites above already fail the job when they fail. Pushes to
-      # main have no fork caveat, so upload regressions surface there.
+      # main have no fork or bot caveat, so upload regressions
+      # surface there.
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:

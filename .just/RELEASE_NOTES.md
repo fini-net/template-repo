@@ -33,10 +33,9 @@ so an fd at or above FD_SETSIZE (1024) breaks collection - macOS's
 with "Failed to exchange stderr for pipe: Bad file descriptor". One
 `ulimit -n 1024` fixes it, and is a no-op on ubuntu runners whose
 default is already 1024. Third, the merged report directory is named
-`kcov-merged/` in kcov 43 but `merged-kcov-output/` in v42 - the
-version CI downloads - so the recipe locates the merged cobertura.xml
-and copies it to a stable `.cache/coverage/cobertura.xml` path instead
-of hardcoding either name.
+`kcov-merged/` in kcov 43 but `merged-kcov-output/` in v42, so the
+recipe locates the merged cobertura.xml and copies it to a stable
+`.cache/coverage/cobertura.xml` path instead of hardcoding either name.
 
 **The upload authenticates through the Codecov GitHub App via OIDC, so
 no upload token secret exists to store or rotate.** The new

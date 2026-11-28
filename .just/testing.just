@@ -193,9 +193,9 @@ coverage:
     kcov --merge "$OUTDIR/merged" "$OUTDIR"/raw/*
 
     # the merged report directory is named differently across kcov
-    # versions (kcov-merged/ in v43, merged-kcov-output/ in v42, which
-    # is what CI downloads), so locate the single cobertura.xml and pin
-    # a stable path for the codecov workflow upload
+    # versions (kcov-merged/ in v43, merged-kcov-output/ in v42), so
+    # locate the single cobertura.xml and pin a stable path for the
+    # codecov workflow upload
     COBERTURA="$(find "$OUTDIR/merged" -name cobertura.xml -print -quit)"
     if [[ -z "$COBERTURA" ]]; then
         echo "{{RED}}Error: merged cobertura.xml not found under $OUTDIR/merged{{NORMAL}}"
