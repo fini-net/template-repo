@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-11-14T19:14:59Z",
+  "generated_at": "2026-11-28T20:02:59Z",
   "template_repo": "https://github.com/fini-net/template-repo",
   "files": {
     ".just/claude.just": {"versions": [
@@ -46,11 +46,19 @@
 ]},
     ".just/clean-template.just": {"versions": [
         {
+          "checksum": "23fc877cbeccd75d5070e5881ce988bc50711c0a91bf4f5ea5de7278e2880dc2",
+          "commit": "1c223e46faeb5c7b3e6a8f769b56aa5fa8447d11",
+          "date": "2026-11-28T12:02:57-08:00",
+          "version": "v11.6",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "9341ad3e032d88f761350ef6c94fb12615033972e7d8402211230d5482cadb40",
           "commit": "6a068611d91662529b5d7fc13e06694588c9d8b6",
           "date": "2026-11-14T10:03:51-08:00",
           "version": "v11.3",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -442,11 +450,19 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
-          "checksum": "ef1f651ed218468422a76d9593981b9a05aecdb9848f9e77d8d3cebe3fa6844d",
-          "commit": "eff061f2c2aef15377daca744ff8b79dfb78eaa9",
-          "date": "2026-11-14T11:14:41-08:00",
-          "version": "v11.5",
+          "checksum": "989fe38adc3d2a62d56f4f17535912eff9aa4d6c6a17b0accbe318e71ab34672",
+          "commit": "1c223e46faeb5c7b3e6a8f769b56aa5fa8447d11",
+          "date": "2026-11-28T12:02:57-08:00",
+          "version": "v11.6",
           "is_latest": true
+        }
+,
+        {
+          "checksum": "ef1f651ed218468422a76d9593981b9a05aecdb9848f9e77d8d3cebe3fa6844d",
+          "commit": "4e00906a1753c1df0d0ee154e20ffcb684a9e480",
+          "date": "2026-11-14T11:25:53-08:00",
+          "version": "v11.5",
+          "is_latest": false
         }
 ,
         {
@@ -1375,11 +1391,19 @@
 ]},
     ".just/testing.just": {"versions": [
         {
+          "checksum": "63da10704c266df9d4f9c53eec6b82fa8ccef4d0529607949915ba93de50e3ea",
+          "commit": "1c223e46faeb5c7b3e6a8f769b56aa5fa8447d11",
+          "date": "2026-11-28T12:02:57-08:00",
+          "version": "v11.6",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "36c954b18249897c3b6e1d59ad3b2e81415c8c265af098437fe6787afc46b70e",
           "commit": "4c71c61c7406c08f81af37fc9c7cfe79e9d0d0a7",
           "date": "2026-11-01T18:50:10-08:00",
           "version": "v10.3",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1466,8 +1490,8 @@
     ".just/lib/common.sh": {"versions": [
         {
           "checksum": "160e519efe593f64848543120bc6fe6bea07aa71b6d759eb00189b7abc8099f0",
-          "commit": "eff061f2c2aef15377daca744ff8b79dfb78eaa9",
-          "date": "2026-11-14T11:14:41-08:00",
+          "commit": "4e00906a1753c1df0d0ee154e20ffcb684a9e480",
+          "date": "2026-11-14T11:25:53-08:00",
           "version": "v11.5",
           "is_latest": true
         }
@@ -1597,11 +1621,19 @@
 ]},
     ".just/lib/generate_checksums.sh": {"versions": [
         {
+          "checksum": "43e9399543432b318f16a83582c5caf9fefdeb16bdba08cda453ea21c9c87cfb",
+          "commit": "1c223e46faeb5c7b3e6a8f769b56aa5fa8447d11",
+          "date": "2026-11-28T12:02:57-08:00",
+          "version": "v11.6",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "dbf62cef58479a5f112cb8423eaa4914591d673f1ced24fe05fd89fbc17ee431",
           "commit": "6a068611d91662529b5d7fc13e06694588c9d8b6",
           "date": "2026-11-14T10:03:51-08:00",
           "version": "v11.3",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1917,8 +1949,8 @@
     ".just/lib/template_update.sh": {"versions": [
         {
           "checksum": "125876f28544331914dc9477187fad7e4f4f547bec0242e078f937416259b49c",
-          "commit": "eff061f2c2aef15377daca744ff8b79dfb78eaa9",
-          "date": "2026-11-14T11:14:41-08:00",
+          "commit": "4e00906a1753c1df0d0ee154e20ffcb684a9e480",
+          "date": "2026-11-14T11:25:53-08:00",
           "version": "v11.5",
           "is_latest": true
         }
@@ -2074,6 +2106,8 @@
     ".github/workflows/checksums-verify.yml",
     ".github/workflows/cue-sync-tests.yml",
     ".github/workflows/template-sync.yml",
-    ".github/workflows/wait-for-copilot-tests.yml"
+    ".github/workflows/wait-for-copilot-tests.yml",
+    ".github/workflows/codecov.yml",
+    "codecov.yml"
   ]
 }
