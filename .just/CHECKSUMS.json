@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-02T17:11:43Z",
+  "generated_at": "2026-12-02T20:59:47Z",
   "template_repo": "https://github.com/fini-net/template-repo",
   "files": {
     ".just/claude.just": {"versions": [
@@ -1187,11 +1187,19 @@
 ]},
     ".just/hooks.just": {"versions": [
         {
+          "checksum": "28d07956721f3919a42737ec28093eb5ba308a1c1b30752d585edfc90ba3072d",
+          "commit": "5faeabf64307ca9a04fb08ab057c896cd940557a",
+          "date": "2026-12-02T12:59:47-08:00",
+          "version": "v11.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "d3767ffb8e907b6e4b16e8883ad974441d00ab10b9f5a219551312cdf289f785",
           "commit": "132382b085d732395e4bea11b30baa35b34fb37a",
           "date": "2026-12-02T09:11:43-08:00",
           "version": "",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1932,11 +1940,19 @@
 ]},
     ".just/lib/shellcheck_stamp_test.sh": {"versions": [
         {
+          "checksum": "d5726c24b02c31c77340f5a8138f41da1c80ab124de8c87d2a580ca97fc491fd",
+          "commit": "5faeabf64307ca9a04fb08ab057c896cd940557a",
+          "date": "2026-12-02T12:59:47-08:00",
+          "version": "v11.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "01bbe41fbb5725a83ab62cc2e8eee98123fe3a58dabd7b005a3de0aa4a27d7aa",
           "commit": "132382b085d732395e4bea11b30baa35b34fb37a",
           "date": "2026-12-02T09:11:43-08:00",
           "version": "",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
