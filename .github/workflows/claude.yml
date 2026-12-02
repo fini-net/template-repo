@@ -5,7 +5,8 @@ on:
   # accepted risk because the action requires the triggering user to have
   # write access, the job-level if: below also gates on author_association,
   # fork PRs are skipped (allow_fork_prs defaults to false), and GITHUB_TOKEN
-  # is read-only, so a pwn request has no repo secrets to steal
+  # is read-only. The job does hold the Claude OAuth token and id-token: write,
+  # so those gates are what keep outsiders away from them.
   issue_comment:
     types: [created] # zizmor: ignore[dangerous-triggers]
   pull_request_review_comment:
@@ -34,7 +35,8 @@ jobs:
         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
     runs-on: ubuntu-latest
     # two @claude comments on the same issue/PR must not run in parallel;
-    # the in-flight session finishes and queued ones run after it
+    # the in-flight session finishes, then the newest queued one runs (GitHub
+    # keeps one pending run per group and cancels any older pending run)
     concurrency:
       group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
