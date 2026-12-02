@@ -85,8 +85,7 @@ Fifteen workflows handle automation and quality, all hardened with [StepSecurity
 - ✅ [PR body update tests](.just/lib/pr_body_test.sh) - Validates PR description generation logic with fixture-based test cases
 - ✅ [Template sync tests](.just/lib/template_sync_test.sh) - Tests safe template update system with fixture scenarios (update script + recipe gates)
 - ✅ [Copilot-wait tests](.just/lib/wait_for_copilot_test.sh) - Tests the shared Copilot review poll/state machine with mocked `gh` fixtures
-- ✅ [Code coverage](.just/testing.just) - `just coverage` runs every suite under kcov and merges a report scoped to the `.just/lib/` recipe implementations, uploaded to Codecov by the [codecov workflow](.github/workflows/codecov.yml)
-- ✅ [Shared utility library](.just/lib/common.sh) - Cross-platform checksum computation used by template sync
+- ✅ [Code coverage](.just/testing.just) - `just coverage` runs every suite under kcov and merges a report scoped to the `.just/lib/` recipe implementations, uploaded to Codecov by the [codecov workflow](.github/workflows/codecov.yml) - ✅ [Shared utility library](.just/lib/common.sh) - Cross-platform checksum computation used by template sync
 
 ### Additional Features
 
@@ -165,3 +164,4 @@ I went with the [GPL2 license](LICENSE), but the MIT license is also worth consi
 - I've really enjoyed building projects with [just](https://just.systems/man/en/).
 - The [GitHub CLI](https://cli.github.com/) makes browser-free workflows not only
   possible, but fun.
+- Most of the development for this repo was done with OpenCode and glm-5.* models.
