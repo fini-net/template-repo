@@ -16,19 +16,23 @@
 #     core.hooksPath; clean_template and CLEANED_FILES both carry the
 #     new test script (the #381 drift guard's static mirror)
 #   - library-mode: fingerprint stability, content/file-set
-#     sensitivity, the write -> fresh -> mutate -> stale lifecycle, and
-#     the refuse-to-write-when-.cache-is-unignored guard (drives the
+#     sensitivity, the #483 review cases (sourced lib scripts,
+#     .shellcheckrc, repo-toml.sh presence all bust the fingerprint),
+#     the write -> fresh -> mutate -> stale lifecycle, and the
+#     refuse-to-write-when-.cache-is-unignored guard (drives the
 #     real .just/lib/shellcheck_stamp.sh in scratch git repos)
 #   - recipe-mode: drives the real shellcheck recipe in sandbox
 #     workspaces - clean run writes the stamp, second run skips, a
 #     failing recipe exits 1 without writing or clobbering the stamp,
+#     repo-toml.sh appearing after a stub-path stamp forces a re-lint,
 #     'just shellcheck_fresh' forces a full run, and an unignored
 #     .cache yields a warning instead of a stamp
 #   - hook-mode: scratch git repos with core.hooksPath aimed at a copy
 #     of .githooks - justfile commits fire the lint, docs-only commits
-#     stay silent, a failing lint blocks the commit, and a fresh stamp
+#     stay silent, a failing lint blocks the commit, a fresh stamp
 #     lets the hook's recipe invocation skip; plus hooks_install /
-#     hooks_uninstall round-trip
+#     hooks_uninstall round-trip and the clobber-refusal and
+#     .git/hooks takeover-warning guards (#483 review)
 #
 # Mirrors asciinema_cache_test.sh: tool-gated sections skip rather
 # than fail when just/git/shellcheck are missing.
@@ -226,6 +230,41 @@ test_fingerprint_behavior() {
 	rm -rf "$ws"
 }
 
+# The Claude review of #483: the lint follows 'source' lines with -x
+# and reads .shellcheckrc and the resolved repo-toml.sh, so all of
+# those are lint inputs. A stale-tolerant fingerprint would mask a
+# failure introduced in one of them - these cases pin that it does
+# not.
+test_fingerprint_covers_lint_inputs() {
+	local ws="" fp1="" fp2="" problems=""
+	local label="fingerprint covers sourced lib scripts, .shellcheckrc, and repo-toml.sh"
+
+	ws=$(mktemp -d -t stamp_inputs.XXXXXX)
+	mkdir -p "$ws/.just/lib"
+	printf '%s\n' "hello:" "    #!/usr/bin/env bash" "    echo hi" >"$ws/justfile"
+	printf '%s\n' "dep() { :; }" >"$ws/.just/lib/dep.sh"
+
+	fp1=$(cd "$ws" && stamp_fingerprint) || problems+="baseline fingerprint failed; "
+
+	# a change inside a sourced lib script is a lint-input change
+	printf '%s\n' "dep() { echo two; }" >"$ws/.just/lib/dep.sh"
+	fp2=$(cd "$ws" && stamp_fingerprint) || problems+="lib-change fingerprint failed; "
+	[[ "$fp1" != "$fp2" ]] || problems+="fingerprint insensitive to lib script change; "
+
+	# .shellcheckrc appearing changes what the tool flags
+	printf '%s\n' "disable=SC2086" >"$ws/.shellcheckrc"
+	fp1=$(cd "$ws" && stamp_fingerprint) || problems+="rc fingerprint failed; "
+	[[ "$fp1" != "$fp2" ]] || problems+="fingerprint insensitive to .shellcheckrc appearing; "
+
+	# and the resolved repo-toml.sh appearing (stub path -> real file)
+	printf '%s\n' "REPO_DESCRIPTION=''" >"$ws/.just/repo-toml.sh"
+	fp2=$(cd "$ws" && stamp_fingerprint) || problems+="repo-toml fingerprint failed; "
+	[[ "$fp1" != "$fp2" ]] || problems+="fingerprint insensitive to repo-toml.sh appearing; "
+
+	report_recipe_case "$label" "$problems" "library fingerprint in $ws"
+	rm -rf "$ws"
+}
+
 test_stamp_lifecycle() {
 	local ws="" out="" fresh_rc=0 problems=""
 	local label="stamp lifecycle: missing -> write -> fresh -> mutate -> stale -> corrupt -> stale"
@@ -410,6 +449,32 @@ test_recipe_fresh_forces() {
 		|| problems+="fresh run did not announce the stamp bust; "
 	grep -q 'Running shellcheck on bash scripts' <<<"$out" \
 		|| problems+="fresh run did not do a full lint; "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+test_recipe_repotoml_presence_busts_stamp() {
+	local ws="" out="" rc=0 problems=""
+	local label="recipe: repo-toml.sh appearing after a stub-path stamp forces a re-lint"
+
+	ws=$(mktemp -d -t stamp_rt.XXXXXX)
+	build_recipe_workspace "$ws"
+
+	# workspace has no repo-toml.sh and no cue: the recipe's stub path
+	# runs, the fingerprint records the absent-token, the run stamps
+	out=$(run_in_ws "$ws" just shellcheck 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="stub-path run exit $rc (want 0); "
+	[[ -f "$ws/.cache/shellcheck.stamp" ]] \
+		|| problems+="stub-path run left no stamp; "
+
+	# the resolved file appearing is a lint-input change (real vs
+	# stub): the skip must not fire
+	printf '%s\n' "REPO_DESCRIPTION=''" >"$ws/.just/repo-toml.sh"
+	out=$(run_in_ws "$ws" just shellcheck 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="post-appearance run exit $rc (want 0); "
+	grep -q 'Running shellcheck on bash scripts' <<<"$out" \
+		|| problems+="repo-toml.sh appearing did not bust the skip; "
 
 	report_recipe_case "$label" "$problems" "$out"
 	rm -rf "$ws"
@@ -601,6 +666,50 @@ test_hooks_install_recipe() {
 	rm -rf "$ws"
 }
 
+# The Claude review of #483: core.hooksPath is a single value, and
+# setting it silently disables a different setup - hooks_install must
+# refuse rather than clobber, and must say when .git/hooks content
+# will stop running instead of migrating it.
+test_hooks_install_guards() {
+	local ws="" out="" rc=0 problems="" cfg=""
+	local label="hooks_install refuses to clobber another core.hooksPath, warns about .git/hooks"
+
+	ws=$(mktemp -d -t stamp_guard.XXXXXX)
+	mkdir -p "$ws/.just" "$ws/.githooks" "$ws/.git/hooks"
+	cp "$HOOKS_JUST" "$ws/.just/"
+	cp "$HOOK_SHIM" "$ws/.githooks/pre-commit"
+	chmod +x "$ws/.githooks/pre-commit"
+	printf '%s\n' "import '.just/hooks.just'" >"$ws/justfile"
+	git -C "$ws" init -q
+
+	# a different hooks setup is already configured: refuse, leave it
+	# untouched
+	git -C "$ws" config core.hooksPath .husky
+	rc=0
+	out=$(run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
+	[[ $rc -ne 0 ]] || problems+="install overwrote .husky without refusing; "
+	cfg=$(git -C "$ws" config --get core.hooksPath)
+	[[ "$cfg" == ".husky" ]] \
+		|| problems+="refusal changed core.hooksPath to '${cfg:-<unset>}'; "
+
+	# with no core.hooksPath but real hooks in .git/hooks, install
+	# proceeds (that is the explicit ask) and warns that they stop
+	# running instead of silently disabling them
+	git -C "$ws" config --unset core.hooksPath
+	printf '%s\n' "#!/usr/bin/env bash" >"$ws/.git/hooks/pre-push"
+	chmod +x "$ws/.git/hooks/pre-push"
+	rc=0
+	out=$(run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="install exit $rc with .git/hooks present (want 0); "
+	grep -q 'pre-push' <<<"$out" \
+		|| problems+=".git/hooks takeover warning missing; "
+	grep -q 'stop running' <<<"$out" \
+		|| problems+="takeover warning wording missing; "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
@@ -623,6 +732,7 @@ main() {
 
 	if recipe_tools_available git && hasher_available; then
 		test_fingerprint_behavior
+		test_fingerprint_covers_lint_inputs
 		test_stamp_lifecycle
 		test_write_refuses_unignored
 	else
@@ -632,6 +742,7 @@ main() {
 
 	if recipe_tools_available just git shellcheck && hasher_available; then
 		test_recipe_stamp_lifecycle
+		test_recipe_repotoml_presence_busts_stamp
 		test_recipe_failure_never_stamps
 		test_recipe_fresh_forces
 		test_recipe_missing_lib_degrades
@@ -641,6 +752,7 @@ main() {
 		test_hook_blocks_on_failure
 		test_hook_skips_on_fresh_stamp
 		test_hooks_install_recipe
+		test_hooks_install_guards
 	else
 		echo -e "${YELLOW}Skipping recipe/hook-mode tests (need just, git, shellcheck, and a sha256 hasher on PATH)${NORMAL}"
 		((skipped += 1))

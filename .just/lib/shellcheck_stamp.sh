@@ -4,10 +4,14 @@
 # A fully-clean shellcheck run writes a fingerprint of its exact input
 # set to .cache/shellcheck.stamp; the next run skips the lint when the
 # fingerprint still matches. The fingerprint covers everything the
-# recipe lints - names AND contents of the root justfile plus every
-# .just/*.just, plus the shellcheck version - so shellcheck (a
-# deterministic tool on identical inputs) cannot miss a failure on a
-# skipped run that a full run would have caught.
+# lint reads: names AND contents of the root justfile plus every
+# .just/*.just (what the awk extraction scans), the .just/lib/*.sh
+# scripts the extracted recipes source (the lint follows them with
+# -x), the resolved .just/repo-toml.sh and .shellcheckrc (explicit
+# absent-tokens when missing, so appearing or vanishing busts the
+# stamp), plus the shellcheck version. Identical inputs to a
+# deterministic tool cannot produce new findings, so a skip cannot
+# miss a failure a full run would have caught.
 #
 # The pre-commit hook (.githooks/pre-commit, installed by
 # 'just hooks_install') runs the same recipe, so the stamp it leaves
@@ -34,7 +38,7 @@ STAMP_FILE=".cache/shellcheck.stamp"
 # at file boundaries.
 stamp_fingerprint() {
 	local LC_ALL=C
-	local -a hash_cmd=() files=()
+	local -a hash_cmd=() inputs=()
 	local f
 
 	if command -v sha256sum &>/dev/null; then
@@ -46,16 +50,30 @@ stamp_fingerprint() {
 		return 1
 	fi
 
-	# the exact set 'just shellcheck' lints (a literal pattern simply
-	# fails the -f test when the glob does not expand)
-	for f in justfile .just/*.just; do
-		[[ -f "$f" ]] && files+=("$f")
+	# the always-present inputs: the justfiles the extraction scans
+	# (a literal pattern simply fails the -f test when the glob does
+	# not expand) plus the lib scripts the extracted recipes source -
+	# the lint follows 'source' lines with -x, so a lib change is a
+	# lint-input change
+	for f in justfile .just/*.just .just/lib/*.sh; do
+		[[ -f "$f" ]] && inputs+=("$f")
+	done
+	# the optional inputs: an explicit absent-token, so the file
+	# appearing or vanishing is a fingerprint change. .just/repo-toml.sh
+	# decides real-vs-stub resolution (SC1091 behavior, #372), and
+	# .shellcheckrc changes what the tool flags (severities, ignores)
+	for f in .just/repo-toml.sh .shellcheckrc; do
+		if [[ -f "$f" ]]; then
+			inputs+=("$f")
+		else
+			inputs+=("__ABSENT__/$f")
+		fi
 	done
 	# empty-array expansion under set -u crashes bash 3.2 (macOS) -
 	# the same trap RELEASE_NOTES v11.6 documents for the if/else
 	# workaround in the release recipe. A repo without a justfile
 	# cannot run just recipes anyway; treat it as "no caching".
-	if [[ ${#files[@]} -eq 0 ]]; then
+	if [[ ${#inputs[@]} -eq 0 ]]; then
 		echo "shellcheck stamp: no justfiles found - result caching disabled" >&2
 		return 1
 	fi
@@ -64,10 +82,12 @@ stamp_fingerprint() {
 		# the tool version is part of the input: a shellcheck upgrade
 		# can introduce new findings, so it must bust the stamp
 		shellcheck --version 2>/dev/null || echo "shellcheck:absent"
-		for f in "${files[@]}"; do
-			printf 'FILE:%s\0' "$f"
-			cat "$f"
-			printf '\0'
+		for f in "${inputs[@]}"; do
+			printf 'INPUT:%s\0' "$f"
+			if [[ "$f" != "__ABSENT__/"* ]]; then
+				cat "$f"
+				printf '\0'
+			fi
 		done
 	} | "${hash_cmd[@]}" | awk '{print $1}'
 }

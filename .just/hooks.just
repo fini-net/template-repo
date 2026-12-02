@@ -21,7 +21,32 @@ hooks_install:
     if [[ ! -x .githooks/pre-commit ]]; then
         echo "{{RED}}Error: .githooks/pre-commit is missing or not executable{{NORMAL}}"
         echo "{{YELLOW}}Re-checkout the repo or run: chmod +x .githooks/pre-commit{{NORMAL}}"
+        echo "{{YELLOW}}(.githooks/ ships with the checkout - 'just update_from_template' syncs only .just/ files){{NORMAL}}"
         exit 1
+    fi
+
+    # core.hooksPath is a single value: refuse to silently clobber a
+    # different hooks setup (husky, lefthook, a user's own directory).
+    # A bare 'git config --get' exits 1 when unset - handled case per
+    # the #326/#327 convention.
+    EXISTING_HOOKS_PATH="$(git config --get core.hooksPath 2>/dev/null || true)"
+    if [[ -n "$EXISTING_HOOKS_PATH" && "$EXISTING_HOOKS_PATH" != ".githooks" ]]; then
+        echo "{{RED}}Error: core.hooksPath is already set to '$EXISTING_HOOKS_PATH'{{NORMAL}}"
+        echo "{{YELLOW}}Pointing it at .githooks would disable that setup. To really switch, run:{{NORMAL}}"
+        echo "{{YELLOW}}    git config --unset core.hooksPath{{NORMAL}}"
+        echo "{{YELLOW}}...then run 'just hooks_install' again{{NORMAL}}"
+        exit 1
+    fi
+
+    # setting core.hooksPath takes git's hook lookup away from
+    # .git/hooks entirely - if local hooks live there, say so instead
+    # of letting them silently stop running (they are not migrated)
+    if [[ -z "$EXISTING_HOOKS_PATH" ]]; then
+        EXISTING_LOCAL_HOOKS="$(find .git/hooks -maxdepth 1 -type f ! -name '*.sample' 2>/dev/null || true)"
+        if [[ -n "$EXISTING_LOCAL_HOOKS" ]]; then
+            echo "{{YELLOW}}Warning: core.hooksPath takes over hook lookup from .git/hooks - these will stop running (not migrated):{{NORMAL}}"
+            echo "$EXISTING_LOCAL_HOOKS"
+        fi
     fi
 
     git config core.hooksPath .githooks
@@ -38,6 +63,7 @@ hooks_install:
     fi
 
     echo "{{BLUE}}pre-commit now runs 'just shellcheck' on commits touching justfile or .just/{{NORMAL}}"
+    echo "{{BLUE}}The hook decides from the staged diff, but the lint examines the working tree - with partial staging (git add -p) the commit may not be exactly what was linted{{NORMAL}}"
 
 # remove the core.hooksPath wiring (the tracked .githooks/ files stay)
 [group('Process')]

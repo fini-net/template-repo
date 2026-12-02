@@ -88,16 +88,18 @@ Automated shellcheck validation for bash scripts in just recipes:
 - **Detailed reporting** - Shows which file and recipe each issue is in, with colorized output
 - **Statistics** - Reports total scripts checked and issues found
 - **Exit codes** - Returns 1 if issues found, 0 if all scripts pass
-- **Result caching** - A fully-clean run writes a fingerprint of the lint inputs (justfile names + contents + shellcheck version) to `.cache/shellcheck.stamp` via `shellcheck_stamp.sh`; the next run skips with a printed note when the fingerprint matches. Shellcheck is deterministic on identical inputs, so a skip cannot miss a failure a full run would have caught, and a failed run neither writes nor clobbers the stamp
+- **Result caching** - A fully-clean run writes a fingerprint of the full lint input set (justfile names + contents, the `.just/lib/*.sh` scripts the extracted recipes source, the resolved `.just/repo-toml.sh` and `.shellcheckrc` with explicit absent-tokens when missing, and the shellcheck version) to `.cache/shellcheck.stamp` via `shellcheck_stamp.sh`; the next run skips with a printed note when the fingerprint matches. Identical inputs to a deterministic tool cannot produce new findings, so a skip cannot miss a failure a full run would have caught, and a failed run neither writes nor clobbers the stamp
 - **`shellcheck_fresh` recipe** - Busts the stamp and forces a full lint, re-stamping on success
 
 ### hooks.just - Git Hook Management
 
 Installs the tracked pre-commit hook so shellcheck runs at commit time, with the stamp shared by the PR-time lint:
 
-- **`hooks_install`** - Points git's `core.hooksPath` at the tracked `.githooks/` directory (no copying into `.git/hooks/`, so the hook is version-controlled with no copy drift), then routes through `_ensure_cache_ignored` so stamp writing is safe from the start
+- **`hooks_install`** - Points git's `core.hooksPath` at the tracked `.githooks/` directory (no copying into `.git/hooks/`, so the hook is version-controlled with no copy drift), refuses to overwrite a different existing `core.hooksPath` (husky, lefthook, a user's own dir) rather than silently disabling it, warns when `.git/hooks/` content will stop running (nothing is migrated), then routes through `_ensure_cache_ignored` so stamp writing is safe from the start
 - **`hooks_uninstall`** - Unsets `core.hooksPath`; the tracked `.githooks/` files stay
 - **The hook itself** (`.githooks/pre-commit`) - Runs `just shellcheck` only when the commit stages changes under `justfile` or `.just/` (via a `git diff --cached` pathspec), stays silent otherwise, and fails the commit with a PATH hint when `just` is missing. The stamp a clean commit leaves behind is what lets `_pr-hook` (from `just pr` and `just again`) skip the lint instead of rerunning it
+- **Index vs working tree** - The hook decides from the staged diff, but the lint always examines the working tree - with partial staging (`git add -p`) the committed content may differ from what was linted, the standard pre-commit caveat
+- **Sync scope** - `.githooks/` ships with the repo checkout but lives outside the template sync system's `.just/` charter, so `just update_from_template` does not carry it into derived repos; `hooks_install` fails loudly if the shim is missing
 
 ### pr-hook.just - Pre-PR Hook Template
 
