@@ -11,8 +11,9 @@ This file tracks the evolution of the Git/GitHub workflow automation module.
 that stages a change under the lint inputs.** `core.hooksPath` (instead
 of copying into `.git/hooks/`) keeps the hook version-controlled with
 no copy drift - the tracked file IS the running hook - and a staged
-pathspec filter (`git diff --cached --quiet -- justfile .just`) keeps
-docs-only commits from waking the lint at all. The shim defers to the
+pathspec filter (`git diff --cached --quiet -- justfile .just
+.shellcheckrc`) keeps docs-only commits from waking the lint at
+all. The shim defers to the
 existing recipe rather than duplicating extraction logic, and it fails
 the commit (with a PATH hint) when `just` is missing, so `--no-verify`
 stays the one documented escape hatch.
@@ -34,57 +35,35 @@ needed no changes: the `just shellcheck` line it already runs (from
 both `just pr` and `just again`) simply gets fast. `just
 shellcheck_fresh` busts the stamp for a forced full run.
 
-**The Claude review of #483 caught the fingerprint under-hashing
-before it could mask anything.** The lint runs with `-x`, so it
-follows the `source` lines inside extracted recipes into
-`.just/lib/*.sh` and the resolved `.just/repo-toml.sh`; it also reads
-`.shellcheckrc`. None of those were in the first fingerprint, so a
-change to one could land after an identical-inputs skip - exactly the
-failure the stamp exists to prevent. The fingerprint now covers the
-full input set, and the skip check moved after the recipe's repo-toml
-normalization block so it hashes the resolved state (the real file
-when it exists or was just generated, the absent-token when the stub
-path runs) instead of a pre-normalization snapshot that could skip
-while generation would have changed what the lint reads. The same
-review round hardened `hooks_install`: it now refuses to overwrite a
-different existing `core.hooksPath` (husky, lefthook, a user's own
-directory) rather than silently disabling that setup, and warns when
-`.git/hooks/` content will stop running (nothing is migrated) once
-`core.hooksPath` takes over. It also documented the two behavioral
-caveats the review accepted as-is: the hook decides from the staged
-diff while the lint examines the working tree (partial staging can
-commit content that was never linted - the standard pre-commit
-caveat), and `.githooks/` ships with the checkout but sits outside the
-template sync system's `.just/` charter (#382), so `update_from_template`
-does not carry it - `hooks_install` fails loudly when the shim is
-missing instead.
-
-**The review's second round tightened the git-config scopes.**
-`git config --get` reads local, then global, then system - but
-`--unset` writes the local scope only, so a user with a globally set
-`core.hooksPath` would have crashed `hooks_uninstall` with git's
-exit 5, and the install's refusal text pointed at the wrong scope.
-Both recipes now probe `--local` explicitly: uninstall cleanly
-reports "not set for this repo" (noting an untouched global value),
-and install distinguishes a repo-local value it refuses to clobber -
-normalizing `./.githooks` and absolute paths to the same directory,
-which are the same setup, not a "different" one - from a global value
-it merely notes, since the local write only overrides it per-repo and
-must not pretend to clobber it. The `.git/hooks` takeover warning now
-resolves its directory through `git rev-parse --git-path hooks`, so
-it fires in worktrees and submodules too (`.git` is a file there,
-and the old `find .git/hooks` silently found nothing), and the
-hook's staged pathspec gained `.shellcheckrc`: it is a fingerprint
-input, so a commit changing only it must still fire the lint at
-commit time rather than deferring the catch to PR time. The round
-also surfaced a workflow gap in the manifest: `generate_checksums.sh`
-extracts each entry's version from a `vX.Y` regex on the commit
-subject, so the tokenless round-1 fix commit landed blank-version
-entries for the files it touched. Review-fix commits now carry the
-same `gh-process vX.Y` token as the main commit (CLAUDE.md says so),
-and this round's regeneration tags those files' newest entries v11.7
-again - the historical blank entries remain until the post-merge
-regeneration on main, the same correction the v11.6 notes describe.
+**Two review rounds hardened the edges the static read found.** The
+first caught the fingerprint under-hashing before it could mask
+anything: the lint follows `source` lines with `-x` into
+`.just/lib/*.sh` and the resolved `.just/repo-toml.sh`, and reads
+`.shellcheckrc`, so all of those became fingerprint inputs, and the
+skip check moved after the recipe's repo-toml normalization so it
+hashes the resolved state (real file or absent-token) instead of a
+pre-normalization snapshot that could skip while generation would
+have changed what the lint reads. The second tightened the git-config
+scopes - `--get` reads local then global then system while `--unset`
+writes local only, so a globally set `core.hooksPath` would have
+crashed `hooks_uninstall` with git's exit 5. Both recipes now probe
+`--local` explicitly: `hooks_install` distinguishes a repo-local
+value it refuses to clobber (normalizing `./.githooks` and absolute
+forms of the same directory) from a global value it only notes, and
+the `.git/hooks` takeover warning resolves its directory through
+`git rev-parse --git-path hooks`, which also works in worktrees and
+submodules where `.git` is a file. The hook's staged pathspec gained
+`.shellcheckrc` to mirror the fingerprint inputs. The rounds also
+settled two behavioral caveats in documentation rather than code -
+partial staging can commit content the working-tree lint never
+examined (the standard pre-commit caveat), and `.githooks/` ships
+with the checkout but sits outside the template sync system's
+`.just/` charter (#382), so `update_from_template` does not carry it
+- and surfaced a manifest rule now in CLAUDE.md:
+`generate_checksums.sh` extracts each entry's version from a `vX.Y`
+regex on the commit subject, so review-fix commits carry the same
+`gh-process vX.Y` token as the main commit or their entries land
+blank until the post-merge regeneration on main.
 
 **Stamping is best-effort and refuses to be clever at the edges.** A
 failed lint neither writes nor clobbers the stamp (the pre-commit hook
@@ -97,7 +76,7 @@ travels in commits, and a torn write can only produce a stamp that
 fails the next match - the fail-safe direction is always a full run.
 
 **The new `.just/lib/shellcheck_stamp_test.sh` suite pins the whole
-contract (23 cases), and the cleanup contract carries it.** Source
+contract (24 cases), and the cleanup contract carries it.** Source
 assertions hold the wiring in place (recipe skips on fresh and writes
 only on the all-pass path, the hook shim ships executable with its
 pathspec filter, `CLEANED_FILES` and `clean_template` both list the
@@ -109,12 +88,11 @@ real - justfile commits fire, docs commits stay silent, failures block,
 and a fresh stamp rides through. The #483 review round added the
 input-coverage cases (a sourced lib script, a `.shellcheckrc`, and a
 repo-toml.sh appearing after a stub-path stamp all bust the
-fingerprint or force a re-lint) plus the `hooks_install` guards
-(clobber refusal, `.git/hooks` takeover warning); round 2 added the
-scope cases (a global-only hooksPath uninstalls with a note instead
-of crashing, `./.githooks` normalizes instead of refusing, a global
-value is noted but not touched) and a `.shellcheckrc`-only commit
-firing the hook. The suite joins
+fingerprint or force a re-lint), the `hooks_install` scope guards
+(clobber refusal, `./.githooks` normalization, global-override note,
+global-only uninstall) and the hook paths that round the coverage
+out: a `.shellcheckrc`-only commit fires, and a missing `just` on
+PATH fails the hook with its PATH hint. The suite joins
 `just coverage`'s
 glob, so CI runs it without a new workflow. One trap worth recording:
 a recipe-body comment line starting with the bare word `shellcheck` is

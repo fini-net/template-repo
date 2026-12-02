@@ -30,7 +30,8 @@
 #   - hook-mode: scratch git repos with core.hooksPath aimed at a copy
 #     of .githooks - justfile commits fire the lint, docs-only commits
 #     stay silent, a .shellcheckrc-only commit fires too (a fingerprint
-#     input, #483 round 2), a failing lint blocks the commit, a fresh
+#     input, #483 round 2), a missing 'just' on PATH refuses the
+#     commit with a hint, a failing lint blocks the commit, a fresh
 #     stamp lets the hook's recipe invocation skip; plus
 #     hooks_install / hooks_uninstall round-trip and the guards:
 #     clobber refusal, .git/hooks takeover warning, ./.githooks
@@ -629,6 +630,51 @@ test_hook_fires_on_shellcheckrc_commit() {
 	rm -rf "$ws"
 }
 
+# The hook's fail-closed branch (#483 review round 3): with 'just'
+# missing from PATH the hook must refuse the commit with its PATH
+# hint, not silently pass or crash with a bare 127. The stripped PATH
+# keeps git (the shim needs rev-parse and the staged-diff probe) but
+# drops just; if just happens to still resolve there, skip rather
+# than fail - the case only means something where the absence is
+# real.
+test_hook_missing_just_fails() {
+	local ws="" out="" rc=0 problems=""
+	local label="hook: missing 'just' on PATH fails the commit with a hint"
+
+	ws=$(mktemp -d -t stamp_hook6.XXXXXX)
+	build_hook_workspace "$ws"
+
+	printf '%s\n' "# touch the lint inputs" >>"$ws/justfile"
+	git -C "$ws" add justfile
+
+	# git and just often share a directory (Homebrew), so stripping
+	# directories is not enough to hide just: build a bin dir holding
+	# only a git symlink, and keep the skip guard for the unlikely
+	# machine where just still resolves under the fallback dirs
+	mkdir -p "$ws/bin"
+	ln -s "$(command -v git)" "$ws/bin/git"
+	if PATH="$ws/bin:/usr/bin:/bin" command -v just >/dev/null 2>&1; then
+		echo -e "${YELLOW}Skipping missing-just hook case ('just' resolves under the stripped PATH too)${NORMAL}"
+		((skipped += 1))
+		rm -rf "$ws"
+		return 0
+	fi
+
+	out=$(cd "$ws" && PATH="$ws/bin:/usr/bin:/bin" \
+		GIT_CEILING_DIRECTORIES="$ws" \
+		GIT_CONFIG_GLOBAL=/dev/null \
+		GIT_CONFIG_SYSTEM=/dev/null \
+		.githooks/pre-commit 2>&1) || rc=$?
+	[[ $rc -ne 0 ]] || problems+="hook passed with 'just' missing from PATH; "
+	grep -q "not on PATH" <<<"$out" \
+		|| problems+="PATH hint missing from the refusal; "
+	grep -q -- '--no-verify' <<<"$out" \
+		|| problems+="--no-verify bypass hint missing; "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 test_hook_blocks_on_failure() {
 	local ws="" out="" rc=0 problems="" commits_before=0 commits_after=0
 	local label="hook: failing lint blocks the commit"
@@ -869,6 +915,7 @@ main() {
 		test_hook_fires_on_justfile_commit
 		test_hook_silent_on_docs_commit
 		test_hook_fires_on_shellcheckrc_commit
+		test_hook_missing_just_fails
 		test_hook_blocks_on_failure
 		test_hook_skips_on_fresh_stamp
 		test_hooks_install_recipe

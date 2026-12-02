@@ -82,7 +82,7 @@ hooks_install:
         just _ensure_cache_ignored
     fi
 
-    echo "{{BLUE}}pre-commit now runs 'just shellcheck' on commits touching justfile or .just/{{NORMAL}}"
+    echo "{{BLUE}}pre-commit now runs 'just shellcheck' on commits touching justfile, .just/, or .shellcheckrc{{NORMAL}}"
     echo "{{BLUE}}The hook decides from the staged diff, but the lint examines the working tree - with partial staging (git add -p) the commit may not be exactly what was linted{{NORMAL}}"
 
 # remove the core.hooksPath wiring (the tracked .githooks/ files stay)
