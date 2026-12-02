@@ -9,11 +9,16 @@ set -euo pipefail
 # invocation from anywhere behave the same
 cd "$(git rev-parse --show-toplevel)"
 
-# Nothing staged under the lint inputs (the root justfile or .just/)
-# means the recipes are unchanged - nothing to check. --quiet exits 1
-# when differences exist, which is exactly the handled case for the
-# if-guard (a bare call would abort under set -e).
-if git diff --cached --quiet -- justfile .just; then
+# Nothing staged under the lint inputs means the recipes are unchanged
+# - nothing to check. The pathspec mirrors the fingerprint's input
+# set: the root justfile, .just/, and .shellcheckrc (a commit that
+# changes only .shellcheckrc still alters what the lint flags, so it
+# must fire the hook - #483 review round 2). The generated,
+# gitignored .just/repo-toml.sh never stages and stays off the list.
+# --quiet exits 1 when differences exist, which is exactly the
+# handled case for the if-guard (a bare call would abort under set
+# -e).
+if git diff --cached --quiet -- justfile .just .shellcheckrc; then
 	exit 0
 fi
 

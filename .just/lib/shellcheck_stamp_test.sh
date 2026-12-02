@@ -29,10 +29,14 @@
 #     .cache yields a warning instead of a stamp
 #   - hook-mode: scratch git repos with core.hooksPath aimed at a copy
 #     of .githooks - justfile commits fire the lint, docs-only commits
-#     stay silent, a failing lint blocks the commit, a fresh stamp
-#     lets the hook's recipe invocation skip; plus hooks_install /
-#     hooks_uninstall round-trip and the clobber-refusal and
-#     .git/hooks takeover-warning guards (#483 review)
+#     stay silent, a .shellcheckrc-only commit fires too (a fingerprint
+#     input, #483 round 2), a failing lint blocks the commit, a fresh
+#     stamp lets the hook's recipe invocation skip; plus
+#     hooks_install / hooks_uninstall round-trip and the guards:
+#     clobber refusal, .git/hooks takeover warning, ./.githooks
+#     normalization, and the scoped config probes (a global-only
+#     hooksPath uninstalls with a note instead of crashing, and a
+#     global value is noted but never touched)
 #
 # Mirrors asciinema_cache_test.sh: tool-gated sections skip rather
 # than fail when just/git/shellcheck are missing.
@@ -112,6 +116,23 @@ run_in_ws() {
 	)
 }
 
+# Like run_in_ws, but points GIT_CONFIG_GLOBAL at a real scratch
+# config file so scope-aware behavior (local vs global git config)
+# can be exercised deterministically - the #483 round 2 fixes hinge
+# on telling the two scopes apart.
+run_in_ws_global() {
+	local ws="$1" globalcfg="$2"
+	shift 2
+
+	(
+		cd "$ws" || exit 1
+		GIT_CEILING_DIRECTORIES="$ws" \
+		GIT_CONFIG_GLOBAL="$globalcfg" \
+		GIT_CONFIG_SYSTEM=/dev/null \
+			"$@"
+	)
+}
+
 # Invoke a stamp-library function inside a workspace: the library is
 # sourced in a child shell so every call runs against the pristine
 # file state of $ws, exactly like the recipe sources it. The bash -c
@@ -166,8 +187,11 @@ test_hook_shim() {
 
 	[[ -f "$HOOK_SHIM" ]] || problems+="shim missing; "
 	[[ -x "$HOOK_SHIM" ]] || problems+="shim not executable; "
-	grep -q 'git diff --cached --quiet -- justfile \.just' "$HOOK_SHIM" \
-		|| problems+="staged-pathspec filter missing; "
+	grep -q 'git diff --cached --quiet -- justfile \.just \.shellcheckrc' "$HOOK_SHIM" \
+		|| problems+="staged-pathspec filter missing (.shellcheckrc must fire too - #483 round 2); "
+	if grep -q 'git diff --cached --quiet -- justfile \.just[[:space:]]*$' "$HOOK_SHIM"; then
+		problems+="pathspec lost .shellcheckrc from the trigger set; "
+	fi
 	grep -q 'exec just shellcheck' "$HOOK_SHIM" \
 		|| problems+="shim does not invoke 'just shellcheck'; "
 
@@ -582,6 +606,29 @@ test_hook_silent_on_docs_commit() {
 	rm -rf "$ws"
 }
 
+# #483 round 2: .shellcheckrc is a fingerprint input (it changes what
+# the tool flags), so a commit changing only it must still fire the
+# hook - the PR-time lint would catch a stale stamp, but the pre-commit
+# benefit would be lost.
+test_hook_fires_on_shellcheckrc_commit() {
+	local ws="" out="" rc=0 problems=""
+	local label="hook: .shellcheckrc-only commit fires the lint (#483 round 2)"
+
+	ws=$(mktemp -d -t stamp_hook5.XXXXXX)
+	build_hook_workspace "$ws"
+
+	printf '%s\n' "disable=SC2086" >"$ws/.shellcheckrc"
+	git -C "$ws" add .shellcheckrc
+	out=$(run_in_ws "$ws" git commit -m "tighten lint config" 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="commit exit $rc (want 0); "
+	if ! grep -q 'shellcheck' <<<"$out"; then
+		problems+="hook stayed silent for a .shellcheckrc-only commit; "
+	fi
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 test_hook_blocks_on_failure() {
 	local ws="" out="" rc=0 problems="" commits_before=0 commits_after=0
 	local label="hook: failing lint blocks the commit"
@@ -662,6 +709,13 @@ test_hooks_install_recipe() {
 		problems+="core.hooksPath survived uninstall; "
 	fi
 
+	# idempotent second uninstall: nothing left locally, exits 0
+	rc=0
+	out=$(run_in_ws "$ws" just hooks_uninstall 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="second hooks_uninstall exit $rc (want 0); "
+	grep -q 'not set for this repo' <<<"$out" \
+		|| problems+="missing: nothing-to-uninstall note; "
+
 	report_recipe_case "$label" "$problems" "$out"
 	rm -rf "$ws"
 }
@@ -706,6 +760,71 @@ test_hooks_install_guards() {
 	grep -q 'stop running' <<<"$out" \
 		|| problems+="takeover warning wording missing; "
 
+	# normalization (#483 round 2): './.githooks' is the same setup,
+	# not a "different" one - install proceeds instead of refusing
+	git -C "$ws" config core.hooksPath ./.githooks
+	rc=0
+	out=$(run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="install refused the './.githooks' form of the same setup (exit $rc); "
+	cfg=$(git -C "$ws" config --local --get core.hooksPath)
+	[[ "$cfg" == ".githooks" ]] \
+		|| problems+="'./.githooks' not normalized to '.githooks' (got '${cfg:-<unset>}'); "
+
+	# a GLOBAL hooksPath is overridden per-repo, not clobbered - the
+	# install proceeds and notes the override while leaving the
+	# global file untouched
+	git -C "$ws" config --local --unset core.hooksPath
+	local globalcfg="$ws/gitconfig-global"
+	printf '%s\n' '[core]' 'hooksPath = ~/global-hooks' >"$globalcfg"
+	cp "$globalcfg" "$ws/globalcfg.before"
+	rc=0
+	out=$(run_in_ws_global "$ws" "$globalcfg" just hooks_install 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="install exit $rc with a global hooksPath set (want 0); "
+	grep -q 'overrides it here' <<<"$out" \
+		|| problems+="global-override note missing; "
+	cmp -s "$ws/globalcfg.before" "$globalcfg" \
+		|| problems+="global git config was modified; "
+	cfg=$(git -C "$ws" config --local --get core.hooksPath)
+	[[ "$cfg" == ".githooks" ]] \
+		|| problems+="local core.hooksPath not set against the global (got '${cfg:-<unset>}'); "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# The #483 round 2 crash: 'git config --unset' writes the local scope
+# only, while the unqualified '--get' also reads global - a globally
+# set hooksPath made hooks_uninstall exit 5 under set -e. The scoped
+# probe must say "nothing to uninstall" cleanly and leave the global
+# alone.
+test_hooks_uninstall_global_only() {
+	local ws="" out="" rc=0 problems=""
+	local label="hooks_uninstall exits 0 with only a global hooksPath (scoped probe, #483 round 2)"
+
+	ws=$(mktemp -d -t stamp_unglob.XXXXXX)
+	mkdir -p "$ws/.just" "$ws/.githooks"
+	cp "$HOOKS_JUST" "$ws/.just/"
+	cp "$HOOK_SHIM" "$ws/.githooks/pre-commit"
+	chmod +x "$ws/.githooks/pre-commit"
+	printf '%s\n' "import '.just/hooks.just'" >"$ws/justfile"
+	git -C "$ws" init -q
+
+	local globalcfg="$ws/gitconfig-global"
+	printf '%s\n' '[core]' 'hooksPath = ~/global-hooks' >"$globalcfg"
+	cp "$globalcfg" "$ws/globalcfg.before"
+
+	out=$(run_in_ws_global "$ws" "$globalcfg" just hooks_uninstall 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="uninstall exit $rc with only a global hooksPath (want 0); "
+	grep -q 'not set for this repo' <<<"$out" \
+		|| problems+="missing: nothing-to-uninstall note; "
+	grep -q 'remains' <<<"$out" \
+		|| problems+="global-remains note missing; "
+	cmp -s "$ws/globalcfg.before" "$globalcfg" \
+		|| problems+="global git config was modified; "
+	if git -C "$ws" config --local --get core.hooksPath &>/dev/null; then
+		problems+="uninstall created a local core.hooksPath; "
+	fi
+
 	report_recipe_case "$label" "$problems" "$out"
 	rm -rf "$ws"
 }
@@ -749,10 +868,12 @@ main() {
 		test_recipe_unignored_cache
 		test_hook_fires_on_justfile_commit
 		test_hook_silent_on_docs_commit
+		test_hook_fires_on_shellcheckrc_commit
 		test_hook_blocks_on_failure
 		test_hook_skips_on_fresh_stamp
 		test_hooks_install_recipe
 		test_hooks_install_guards
+		test_hooks_uninstall_global_only
 	else
 		echo -e "${YELLOW}Skipping recipe/hook-mode tests (need just, git, shellcheck, and a sha256 hasher on PATH)${NORMAL}"
 		((skipped += 1))
