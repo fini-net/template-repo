@@ -58,8 +58,8 @@ settled two behavioral caveats in documentation rather than code -
 partial staging can commit content the working-tree lint never
 examined (the standard pre-commit caveat), and `.githooks/` ships
 with the checkout but sits outside the template sync system's
-`.just/` charter (#382), so `update_from_template` does not carry it
-- and surfaced a manifest rule now in CLAUDE.md:
+`.just/` charter (#382), so `update_from_template` does not carry
+it - and surfaced a manifest rule now in CLAUDE.md:
 `generate_checksums.sh` extracts each entry's version from a `vX.Y`
 regex on the commit subject, so review-fix commits carry the same
 `gh-process vX.Y` token as the main commit or their entries land
