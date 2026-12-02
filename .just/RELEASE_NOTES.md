@@ -36,24 +36,30 @@ needed no changes: the `just shellcheck` line it already runs (from
 both `just pr` and `just again`) simply gets fast. `just
 shellcheck_fresh` busts the stamp for a forced full run.
 
-**Two review rounds hardened the edges the static read found.** The
-first caught the fingerprint under-hashing before it could mask
-anything: the lint follows `source` lines with `-x` into
-`.just/lib/*.sh` and the resolved `.just/repo-toml.sh`, and reads
-`.shellcheckrc`, so all of those became fingerprint inputs, and the
-skip check moved after the recipe's repo-toml normalization so it
-hashes the resolved state (real file or absent-token) instead of a
-pre-normalization snapshot that could skip while generation would
-have changed what the lint reads. The second tightened the git-config
-scopes - `--get` reads local then global then system while `--unset`
-writes local only, so a globally set `core.hooksPath` would have
-crashed `hooks_uninstall` with git's exit 5. Both recipes now probe
-`--local` explicitly: `hooks_install` distinguishes a repo-local
-value it refuses to clobber (normalizing `./.githooks` and absolute
-forms of the same directory) from a global value it only notes, and
-the `.git/hooks` takeover warning resolves its directory through
-`git rev-parse --git-path hooks`, which also works in worktrees and
-submodules where `.git` is a file. The hook's staged pathspec gained
+**The review rounds hardened the edges the static read found.** One
+caught the fingerprint under-hashing before it could mask anything:
+the lint follows `source` lines with `-x` into `.just/lib/*.sh` and
+the resolved `.just/repo-toml.sh`, and reads `.shellcheckrc`, so all
+of those became fingerprint inputs (every `.just/lib/*.sh` - a
+deliberate superset of the sourced ones), and the skip check moved
+after the recipe's repo-toml normalization so it hashes the resolved
+state (real file or absent-token) instead of a pre-normalization
+snapshot that could skip while generation would have changed what the
+lint reads. Another tightened the git-config scopes - `--get` reads
+local then global then system while `--unset` writes local only, so
+a globally set `core.hooksPath` would have crashed `hooks_uninstall`
+with git's exit 5. Both recipes now probe `--local` explicitly:
+`hooks_install` distinguishes a repo-local value it refuses to
+clobber (normalizing `./.githooks` and absolute forms of the same
+directory) from a global value it only notes, `hooks_uninstall`
+refuses to unset a repo-local value it does not recognize as its own
+`.githooks` (a foreign husky/lefthook setup is left alone with a
+manual-removal hint), and the `.git/hooks` takeover warning resolves
+its directory through `git rev-parse --git-path hooks`, which also
+works in worktrees and submodules where `.git` is a file. The
+fingerprint payload itself is built through a temp file rather than a
+pipe - a mid-read failure cannot produce a partial hash, because no
+fingerprint means a full lint. The hook's staged pathspec gained
 `.shellcheckrc` to mirror the fingerprint inputs. The rounds also
 settled two behavioral caveats in documentation rather than code -
 partial staging can commit content the working-tree lint never
@@ -77,7 +83,7 @@ travels in commits, and a torn write can only produce a stamp that
 fails the next match - the fail-safe direction is always a full run.
 
 **The new `.just/lib/shellcheck_stamp_test.sh` suite pins the whole
-contract (24 cases), and the cleanup contract carries it.** Source
+contract (26 cases), and the cleanup contract carries it.** Source
 assertions hold the wiring in place (recipe skips on fresh and writes
 only on the all-pass path, the hook shim ships executable with its
 pathspec filter, `CLEANED_FILES` and `clean_template` both list the
@@ -91,9 +97,11 @@ input-coverage cases (a sourced lib script, a `.shellcheckrc`, and a
 repo-toml.sh appearing after a stub-path stamp all bust the
 fingerprint or force a re-lint), the `hooks_install` scope guards
 (clobber refusal, `./.githooks` normalization, global-override note,
-global-only uninstall) and the hook paths that round the coverage
-out: a `.shellcheckrc`-only commit fires, and a missing `just` on
-PATH fails the hook with its PATH hint. The suite joins
+global-only uninstall, a foreign repo-local value left alone by
+uninstall), the fail-closed fingerprint case (an unreadable input
+produces no partial hash), and the hook paths that round the
+coverage out: a `.shellcheckrc`-only commit fires, and a missing
+`just` on PATH fails the hook with its PATH hint. The suite joins
 `just coverage`'s
 glob, so CI runs it without a new workflow. One trap worth recording:
 a recipe-body comment line starting with the bare word `shellcheck` is

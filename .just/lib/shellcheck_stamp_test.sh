@@ -17,7 +17,8 @@
 #     new test script (the #381 drift guard's static mirror)
 #   - library-mode: fingerprint stability, content/file-set
 #     sensitivity, the #483 review cases (sourced lib scripts,
-#     .shellcheckrc, repo-toml.sh presence all bust the fingerprint),
+#     .shellcheckrc, repo-toml.sh presence all bust the fingerprint,
+#     and an unreadable input fails closed with no partial hash),
 #     the write -> fresh -> mutate -> stale lifecycle, and the
 #     refuse-to-write-when-.cache-is-unignored guard (drives the
 #     real .just/lib/shellcheck_stamp.sh in scratch git repos)
@@ -35,9 +36,10 @@
 #     stamp lets the hook's recipe invocation skip; plus
 #     hooks_install / hooks_uninstall round-trip and the guards:
 #     clobber refusal, .git/hooks takeover warning, ./.githooks
-#     normalization, and the scoped config probes (a global-only
+#     normalization, the scoped config probes (a global-only
 #     hooksPath uninstalls with a note instead of crashing, and a
-#     global value is noted but never touched)
+#     global value is noted but never touched), and a foreign
+#     repo-local hooksPath left alone by uninstall (#483 round 5)
 #
 # Mirrors asciinema_cache_test.sh: tool-gated sections skip rather
 # than fail when just/git/shellcheck are missing.
@@ -838,6 +840,71 @@ test_hooks_install_guards() {
 	rm -rf "$ws"
 }
 
+# #483 review round 5: hooks_uninstall must unset only what
+# hooks_install installed. A repo-local core.hooksPath pointing at
+# somebody else's setup (husky, lefthook) stays untouched, with a
+# note saying how to remove it manually - the mirror of install's
+# clobber refusal.
+test_hooks_uninstall_leaves_foreign_setup() {
+	local ws="" out="" rc=0 problems="" cfg=""
+	local label="hooks_uninstall leaves a foreign repo-local hooksPath alone (#483 round 5)"
+
+	ws=$(mktemp -d -t stamp_unforeign.XXXXXX)
+	mkdir -p "$ws/.just" "$ws/.githooks"
+	cp "$HOOKS_JUST" "$ws/.just/"
+	cp "$HOOK_SHIM" "$ws/.githooks/pre-commit"
+	chmod +x "$ws/.githooks/pre-commit"
+	printf '%s\n' "import '.just/hooks.just'" >"$ws/justfile"
+	git -C "$ws" init -q
+
+	git -C "$ws" config core.hooksPath .husky
+	out=$(run_in_ws "$ws" just hooks_uninstall 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="uninstall exit $rc on a foreign value (want 0); "
+	cfg=$(git -C "$ws" config --local --get core.hooksPath)
+	[[ "$cfg" == ".husky" ]] \
+		|| problems+="foreign core.hooksPath was unset (got '${cfg:-<unset>}'); "
+	grep -q 'leaving it alone' <<<"$out" \
+		|| problems+="foreign-value note missing; "
+	grep -q -- '--local --unset' <<<"$out" \
+		|| problems+="manual-removal hint missing; "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# #483 review round 5: a mid-read failure must not produce a partial
+# fingerprint. An input that passes the -f test but fails to read
+# (mode 000) makes stamp_fingerprint fail closed - warning, rc 1, no
+# hash - so the callers fall back to a full lint. Skipped when the
+# harness runs as root (root reads through mode 000).
+test_fingerprint_fails_closed_on_unreadable_input() {
+	local ws="" out="" rc=0 problems=""
+	local label="fingerprint fails closed on an unreadable input (#483 round 5)"
+
+	if [[ ${EUID:-$(id -u)} -eq 0 ]]; then
+		echo -e "${YELLOW}Skipping unreadable-input case (running as root)${NORMAL}"
+		((skipped += 1))
+		return 0
+	fi
+
+	ws=$(mktemp -d -t stamp_unread.XXXXXX)
+	mkdir -p "$ws/.just"
+	printf '%s\n' "hello:" "    #!/usr/bin/env bash" "    echo hi" >"$ws/justfile"
+	printf '%s\n' "locked:" "    #!/usr/bin/env bash" "    echo locked" >"$ws/.just/locked.just"
+	chmod 000 "$ws/.just/locked.just"
+
+	# the fingerprint may print its warning to stderr; capture both
+	out=$(cd "$ws" && stamp_fingerprint 2>&1) || rc=$?
+	[[ $rc -ne 0 ]] || problems+="fingerprint succeeded despite an unreadable input; "
+	grep -q 'could not read' <<<"$out" \
+		|| problems+="missing: could-not-read warning (output: $out); "
+
+	report_recipe_case "$label" "$problems" "$out"
+	# rm only needs write on the directory, not read on the mode-000
+	# file, so no permission repair is needed before cleanup
+	rm -rf "$ws"
+}
+
 # The #483 round 2 crash: 'git config --unset' writes the local scope
 # only, while the unqualified '--get' also reads global - a globally
 # set hooksPath made hooks_uninstall exit 5 under set -e. The scoped
@@ -898,6 +965,7 @@ main() {
 	if recipe_tools_available git && hasher_available; then
 		test_fingerprint_behavior
 		test_fingerprint_covers_lint_inputs
+		test_fingerprint_fails_closed_on_unreadable_input
 		test_stamp_lifecycle
 		test_write_refuses_unignored
 	else
@@ -921,6 +989,7 @@ main() {
 		test_hooks_install_recipe
 		test_hooks_install_guards
 		test_hooks_uninstall_global_only
+		test_hooks_uninstall_leaves_foreign_setup
 	else
 		echo -e "${YELLOW}Skipping recipe/hook-mode tests (need just, git, shellcheck, and a sha256 hasher on PATH)${NORMAL}"
 		((skipped += 1))

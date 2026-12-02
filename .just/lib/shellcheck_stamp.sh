@@ -83,18 +83,33 @@ stamp_fingerprint() {
 		return 1
 	fi
 
-	{
-		# the tool version is part of the input: a shellcheck upgrade
-		# can introduce new findings, so it must bust the stamp
-		shellcheck --version 2>/dev/null || echo "shellcheck:absent"
-		for f in "${inputs[@]}"; do
-			printf 'INPUT:%s\0' "$f"
-			if [[ "$f" != "__ABSENT__/"* ]]; then
-				cat "$f"
-				printf '\0'
+	# Build the payload with explicit appends into a temp file rather
+	# than feeding a pipe: a pipe swallows a mid-read failure - the
+	# pipeline status is the hash command's, which happily hashes
+	# partial input. Appends keep each write independent, and the cat
+	# guard genuinely aborts the function: a vanished or unreadable
+	# input means no fingerprint, and no fingerprint means a full lint
+	# - the same fail-safe direction as every other uncertain path
+	# here (#483 review round 5).
+	local stream=""
+	stream=$(mktemp)
+	# the tool version is part of the input: an upgrade can introduce
+	# new findings, so it must bust the stamp
+	(shellcheck --version 2>/dev/null || echo "shellcheck:absent") >>"$stream"
+	for f in "${inputs[@]}"; do
+		printf 'INPUT:%s\0' "$f" >>"$stream"
+		if [[ "$f" != "__ABSENT__/"* ]]; then
+			if ! cat "$f" >>"$stream"; then
+				rm -f "$stream"
+				echo "shellcheck stamp: could not read $f - result caching disabled for this run" >&2
+				return 1
 			fi
-		done
-	} | "${hash_cmd[@]}" | awk '{print $1}'
+			printf '\0' >>"$stream"
+		fi
+	done
+
+	"${hash_cmd[@]}" <"$stream" | awk '{print $1}'
+	rm -f "$stream"
 }
 
 # rc 0 iff .cache/shellcheck.stamp matches the current inputs. Any

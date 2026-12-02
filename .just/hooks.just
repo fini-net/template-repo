@@ -99,12 +99,30 @@ hooks_uninstall:
     # exits 1 when the local value is unset - handled case per the
     # #326/#327 convention.
     EXISTING_HOOKS_PATH="$(git config --local --get core.hooksPath 2>/dev/null || true)"
+
+    # Unset only what this template installed. The mirror of
+    # hooks_install's clobber guard: a repo-local value pointing
+    # somewhere else is somebody else's setup (husky, lefthook), and
+    # unsetting it would silently disable that tooling - so recognize
+    # it, leave it alone, and say how to remove it manually. Same
+    # normalization as install: './.githooks' and an absolute path to
+    # this repo's .githooks are ours, not a foreign setup.
     if [[ -z "$EXISTING_HOOKS_PATH" ]]; then
         echo "{{BLUE}}Nothing to uninstall: core.hooksPath is not set for this repo{{NORMAL}}"
         GLOBAL_HOOKS_PATH="$(git config --global --get core.hooksPath 2>/dev/null || true)"
         if [[ -n "$GLOBAL_HOOKS_PATH" ]]; then
             echo "{{BLUE}}Note: a global core.hooksPath ('$GLOBAL_HOOKS_PATH') remains - this repo never overrode it{{NORMAL}}"
         fi
+        exit 0
+    fi
+    NORM_HOOKS_PATH="${EXISTING_HOOKS_PATH#./}"
+    REPO_HOOKS_ABS="$(git rev-parse --show-toplevel)/.githooks"
+    if [[ "$NORM_HOOKS_PATH" == "$REPO_HOOKS_ABS" ]]; then
+        NORM_HOOKS_PATH=".githooks"
+    fi
+    if [[ "$NORM_HOOKS_PATH" != ".githooks" ]]; then
+        echo "{{YELLOW}}core.hooksPath is set to '$EXISTING_HOOKS_PATH' - not this template's .githooks, leaving it alone{{NORMAL}}"
+        echo "{{YELLOW}}To remove it anyway: git config --local --unset core.hooksPath{{NORMAL}}"
         exit 0
     fi
     git config --local --unset core.hooksPath
