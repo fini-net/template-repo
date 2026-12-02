@@ -17,10 +17,12 @@ shellcheck:
     trap 'rm -rf "$CHECKS_TMPDIR"' EXIT
 
     # Result caching: a fully-clean run writes a fingerprint of the
-    # exact lint inputs (the justfiles below, the .just/lib/*.sh
-    # scripts the extracted recipes source and the lint follows with
-    # -x, the resolved .just/repo-toml.sh and .shellcheckrc, and the
-    # version of the lint tool) to .cache/shellcheck.stamp. When the
+    # exact lint inputs (the justfiles below, every .just/lib/*.sh
+    # script - a deliberate superset of the ones recipes source; the
+    # lint follows sources with -x, so over-hashing only costs a
+    # redundant full lint - the resolved .just/repo-toml.sh and
+    # .shellcheckrc, and the version of the lint tool) to
+    # .cache/shellcheck.stamp. When the
     # fingerprint still matches, the inputs are identical to a run
     # that already passed, and the tool is deterministic, so a skip
     # cannot miss anything a full run would have caught. The

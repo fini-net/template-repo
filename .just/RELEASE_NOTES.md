@@ -22,9 +22,10 @@ stays the one documented escape hatch.
 the PR-time lint share work instead of repeating it.** A fully-clean
 run writes a fingerprint of its exact input set to
 `.cache/shellcheck.stamp` (names and contents of the root justfile
-plus every `.just/*.just`, the `.just/lib/*.sh` scripts the extracted
-recipes source, the resolved `.just/repo-toml.sh` and `.shellcheckrc`
-with explicit absent-tokens when missing, plus the tool version), and
+plus every `.just/*.just`, every `.just/lib/*.sh` script (a
+deliberate superset of the ones the extracted recipes source), the
+resolved `.just/repo-toml.sh` and `.shellcheckrc` with explicit
+absent-tokens when missing, plus the tool version), and
 the next run skips with a printed note when the fingerprint still
 matches. Shellcheck is deterministic on identical inputs, so a skip
 cannot miss a failure a full run would have caught - and because the

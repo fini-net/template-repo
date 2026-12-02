@@ -5,13 +5,16 @@
 # set to .cache/shellcheck.stamp; the next run skips the lint when the
 # fingerprint still matches. The fingerprint covers everything the
 # lint reads: names AND contents of the root justfile plus every
-# .just/*.just (what the awk extraction scans), the .just/lib/*.sh
-# scripts the extracted recipes source (the lint follows them with
-# -x), the resolved .just/repo-toml.sh and .shellcheckrc (explicit
-# absent-tokens when missing, so appearing or vanishing busts the
-# stamp), plus the shellcheck version. Identical inputs to a
-# deterministic tool cannot produce new findings, so a skip cannot
-# miss a failure a full run would have caught.
+# .just/*.just (what the awk extraction scans), every .just/lib/*.sh
+# script (a deliberate superset of the ones the extracted recipes
+# actually source - the lint follows source lines with -x, and hashing
+# the whole directory means an unsourced script changing only costs a
+# redundant full lint, never a missed one), the resolved
+# .just/repo-toml.sh and .shellcheckrc (explicit absent-tokens when
+# missing, so appearing or vanishing busts the stamp), plus the
+# tool's own version. Identical inputs to a deterministic tool
+# cannot produce new findings, so a skip cannot miss a failure a
+# full run would have caught.
 #
 # The pre-commit hook (.githooks/pre-commit, installed by
 # 'just hooks_install') runs the same recipe, so the stamp it leaves
@@ -52,9 +55,11 @@ stamp_fingerprint() {
 
 	# the always-present inputs: the justfiles the extraction scans
 	# (a literal pattern simply fails the -f test when the glob does
-	# not expand) plus the lib scripts the extracted recipes source -
-	# the lint follows 'source' lines with -x, so a lib change is a
-	# lint-input change
+	# not expand) plus every lib script. The lint follows 'source'
+	# lines with -x, so a sourced lib is a real lint input; hashing
+	# the whole directory is a deliberate superset of the sourced
+	# set - an unsourced script changing only costs a redundant full
+	# lint, never a missed one
 	for f in justfile .just/*.just .just/lib/*.sh; do
 		[[ -f "$f" ]] && inputs+=("$f")
 	done
