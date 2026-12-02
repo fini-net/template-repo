@@ -14,6 +14,7 @@ This repo uses `just` (command runner) for all development tasks. The workflow i
 
 > **AI agents:** Do not run `just pr`. Hand off to the user so they can review and create the PR themselves.
 
+0. (once per clone, optional) `just hooks_install` - Install the tracked `.githooks/pre-commit` via `core.hooksPath`; it runs `just shellcheck` on commits that touch `justfile` or `.just/`, and the stamp it leaves lets the PR-time lint skip
 1. `just branch <name>` - Create a new feature branch (format: `$USER/YYYY-MM-DD-<name>`)
 2. Make changes and commit. The first commit on a branch must start with an emoji followed by a `[topic_area]` tag (e.g., `🚀 [docs] update CLAUDE.md`, `🐛 [fix] correct typo`). The emoji is a free choice by the committer — there is no recipe that picks one for you. This first commit message becomes the PR title.
     - For changes to a CHECKSUMS-tracked `.just/*` file: also bump the version and add a release-notes entry, as described in [Versioning `.just/*` changes](#versioning-just-changes).
@@ -63,7 +64,10 @@ This repo uses `just` (command runner) for all development tasks. The workflow i
 - `just release_age` - Check how long ago the last release was
 - `just clean_template` - Generate a clean README from template (strips template documentation), repoint `.repo.toml` [urls] at this repo and sync its real description/topics from GitHub, and remove other files that are not required
 - `just compliance_check` - Run custom repo compliance checks
-- `just shellcheck` - Run shellcheck on all bash scripts in just recipes
+- `just shellcheck` - Run shellcheck on all bash scripts in just recipes (skips when `.cache/shellcheck.stamp` is fresh; the pre-commit hook and PR-time `_pr-hook` share the stamp)
+- `just shellcheck_fresh` - Bust the stamp and run the full shellcheck lint
+- `just hooks_install` - Install the tracked `.githooks/` pre-commit hook via `core.hooksPath`
+- `just hooks_uninstall` - Unset `core.hooksPath` (the tracked `.githooks/` files stay)
 - `just cue-verify` - Verify `.repo.toml` validity and flag configuration
 - `just cue-sync-from-github` - Sync description and topics from GitHub API into `.repo.toml`
 - `just repo_toml_generate` - Generate shell variables from `.repo.toml`
@@ -80,12 +84,13 @@ This repo uses `just` (command runner) for all development tasks. The workflow i
 
 ### Modular justfile structure
 
-The main `justfile` imports ten modules:
+The main `justfile` imports eleven modules:
 
 - `.just/compliance.just` - Custom compliance checks for repo health (validates all GitHub community standards)
 - `.just/gh-process.just` - Git/GitHub workflow automation (core PR lifecycle)
 - `.just/pr-hook.just` - Optional pre-PR hooks for project-specific automation (e.g., Hugo rebuilds)
-- `.just/shellcheck.just` - Shellcheck linting for bash scripts in just recipes
+- `.just/shellcheck.just` - Shellcheck linting for bash scripts in just recipes (stamp-cached via `.just/lib/shellcheck_stamp.sh`)
+- `.just/hooks.just` - Git hook management: installs the tracked `.githooks/pre-commit` (which runs the stamp-aware shellcheck) via `core.hooksPath`
 - `.just/cue-verify.just` - File format validation using Cue
 - `.just/claude.just` - Claude Code permission management
 - `.just/copilot.just` - GitHub Copilot integration recipes (interactive suggestion picker, review refresh)
@@ -140,6 +145,8 @@ The `.just/shellcheck.just` module extracts and validates bash scripts:
 - **Temporary file handling** - Creates temporary files for each script and runs shellcheck with `-x -s bash` flags
 - **Detailed reporting** - Shows which file and recipe each issue is in, with colored output
 - **Exit code** - Returns 1 if issues found, 0 if all scripts pass
+- **Result caching** - A fully-clean run writes a fingerprint of the lint inputs (justfile contents + shellcheck version) to `.cache/shellcheck.stamp` via `.just/lib/shellcheck_stamp.sh`; the next run skips with a printed note when the fingerprint matches, because identical inputs to a deterministic tool cannot produce new failures. `just shellcheck_fresh` forces a full run
+- **Pre-commit hook** - `.githooks/pre-commit` (installed by `just hooks_install`, which sets `core.hooksPath`) runs the stamp-aware recipe on commits that stage changes under `justfile` or `.just/`; the stamp it leaves behind is what lets the PR-time `_pr-hook` lint skip instead of rerunning. The hook is silent for commits that touch neither, fails closed when `just` is missing from PATH, and never writes a stamp for a failed run
 
 ### Claude Code permission management
 
@@ -207,6 +214,7 @@ The `.just/testing.just` module provides automated testing:
 - **asciinema_cache_test** - Tests the `_ensure_cache_ignored` recording guard using `.just/lib/asciinema_cache_test.sh`
 - **repo_toml_stub_test** - Tests repo-toml stub sandboxing and the `repo_toml_check` stub sentinel using `.just/lib/repo_toml_stub_test.sh`
 - **compliance_test** - Tests the `compliance_check` OpenSSF heuristics using `.just/lib/compliance_test.sh` (portable grep boundaries and media/executable classification, with patterns extracted live from `compliance.just` so recipe drift fails the suite)
+- **shellcheck_stamp_test** - Tests the shellcheck result stamp using `.just/lib/shellcheck_stamp_test.sh` (source assertions pin the recipe/hook wiring; library, recipe, and hook-mode cases drive the real `shellcheck_stamp.sh`, the real `shellcheck` recipe in sandbox workspaces, and the real `.githooks/pre-commit` through `core.hooksPath` commits)
 - **coverage** - Runs every `.just/lib/*_test.sh` suite under kcov and merges one Cobertura report at `.cache/coverage/cobertura.xml`, scoped to production scripts in `.just/lib/` (harnesses and sandboxed copies excluded). kcov quirks handled inside the recipe: `--bash-parser` for macOS's 3.2 `/bin/bash` (bash 4.2+ required for `BASH_XTRACEFD`), `ulimit -n 1024` for the FD_SETSIZE pipe limit, and a version-stable merge path. Template-only: the codecov workflow, root `codecov.yml`, and testing.just all strip for derived repos
 - **Test fixtures** - Located in `.just/test/fixtures/` (`pr_bodies/`, `template_sync/`, `wait_for_copilot/`, `cue_sync/`, `repo_urls/`, `asciinema_cache/`)
 

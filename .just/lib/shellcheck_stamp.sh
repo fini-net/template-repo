@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Stamp library for 'just shellcheck' result caching.
+#
+# A fully-clean shellcheck run writes a fingerprint of its exact input
+# set to .cache/shellcheck.stamp; the next run skips the lint when the
+# fingerprint still matches. The fingerprint covers everything the
+# recipe lints - names AND contents of the root justfile plus every
+# .just/*.just, plus the shellcheck version - so shellcheck (a
+# deterministic tool on identical inputs) cannot miss a failure on a
+# skipped run that a full run would have caught.
+#
+# The pre-commit hook (.githooks/pre-commit, installed by
+# 'just hooks_install') runs the same recipe, so the stamp it leaves
+# behind is what lets the PR-time _pr-hook shellcheck - and 'just
+# again', which also runs _pr-hook - skip instead of rerunning.
+#
+# Sourced, not executed (callers keep control). Functions:
+#   stamp_fingerprint - print the current input fingerprint;
+#                       rc 1 (with a stderr warning) when no hasher
+#                       is available, so caching degrades to off
+#   stamp_is_fresh    - rc 0 iff the stamp matches the current inputs
+#   stamp_write       - record a clean run; refuses (warns, rc 0)
+#                       when .cache is not gitignored
+#
+# Paths are repo-root relative, matching how just recipes run.
+
+STAMP_FILE=".cache/shellcheck.stamp"
+
+# Print a SHA-256 fingerprint of the lint inputs. LC_ALL=C is scoped to
+# the function so glob expansion order is byte-stable across machines
+# and locales (same pattern as semver_compare in gh-process.just).
+# NUL delimiters make the stream unambiguous even when a file lacks a
+# trailing newline - a plain name+content concatenation could collide
+# at file boundaries.
+stamp_fingerprint() {
+	local LC_ALL=C
+	local -a hash_cmd=() files=()
+	local f
+
+	if command -v sha256sum &>/dev/null; then
+		hash_cmd=(sha256sum)
+	elif command -v shasum &>/dev/null; then
+		hash_cmd=(shasum -a 256)
+	else
+		echo "shellcheck stamp: no sha256sum or shasum on PATH - result caching disabled" >&2
+		return 1
+	fi
+
+	# the exact set 'just shellcheck' lints (a literal pattern simply
+	# fails the -f test when the glob does not expand)
+	for f in justfile .just/*.just; do
+		[[ -f "$f" ]] && files+=("$f")
+	done
+	# empty-array expansion under set -u crashes bash 3.2 (macOS) -
+	# the same trap RELEASE_NOTES v11.6 documents for the if/else
+	# workaround in the release recipe. A repo without a justfile
+	# cannot run just recipes anyway; treat it as "no caching".
+	if [[ ${#files[@]} -eq 0 ]]; then
+		echo "shellcheck stamp: no justfiles found - result caching disabled" >&2
+		return 1
+	fi
+
+	{
+		# the tool version is part of the input: a shellcheck upgrade
+		# can introduce new findings, so it must bust the stamp
+		shellcheck --version 2>/dev/null || echo "shellcheck:absent"
+		for f in "${files[@]}"; do
+			printf 'FILE:%s\0' "$f"
+			cat "$f"
+			printf '\0'
+		done
+	} | "${hash_cmd[@]}" | awk '{print $1}'
+}
+
+# rc 0 iff .cache/shellcheck.stamp matches the current inputs. Any
+# surprise (missing stamp, unreadable, no hasher) is "not fresh" - the
+# fail-safe direction is always a full run.
+stamp_is_fresh() {
+	local fp="" stamped=""
+
+	[[ -f "$STAMP_FILE" ]] || return 1
+	if ! fp=$(stamp_fingerprint); then
+		return 1
+	fi
+	stamped=$(cat "$STAMP_FILE" 2>/dev/null) || return 1
+	[[ "$stamped" == "$fp" ]]
+}
+
+# Record a clean run. Best-effort by design: every "cannot stamp" path
+# warns on stderr and returns 0, because a missing stamp only costs
+# the next run a full lint - it can never mask a failure.
+stamp_write() {
+	local fp="" probe_rc=0
+
+	if ! fp=$(stamp_fingerprint); then
+		return 0
+	fi
+	mkdir -p .cache
+
+	# Probe with a file under the directory rather than '.cache'
+	# itself: directory-only patterns like '.cache/' do not match a
+	# path that does not exist yet, while a child path matches both
+	# '/.cache' and '.cache/' rules - same trick as
+	# _ensure_cache_ignored. rc 1 = not ignored, 128+ = git itself
+	# failed; both mean "do not stamp". The non-zero exits are
+	# handled cases, so guard the bare call per the #326/#327
+	# convention.
+	git check-ignore -q "$STAMP_FILE" || probe_rc=$?
+	if [[ "$probe_rc" -ne 0 ]]; then
+		echo "shellcheck stamp: .cache is not gitignored - stamp not written (add '/.cache' to .gitignore, or run 'just hooks_install' / 'just _ensure_cache_ignored')" >&2
+		return 0
+	fi
+
+	# a torn write can only produce a stamp that fails the next
+	# is-fresh match, so a plain printf is fine - no atomic rename
+	# ceremony needed
+	printf '%s\n' "$fp" >"$STAMP_FILE"
+}

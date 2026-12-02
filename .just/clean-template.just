@@ -234,6 +234,11 @@ _remove_template_files: _on_a_branch
         rm -f ".just/lib/compliance_test.sh"
     fi
 
+    if [[ -f ".just/lib/shellcheck_stamp_test.sh" ]]; then
+        echo "Removing .just/lib/shellcheck_stamp_test.sh"
+        rm -f ".just/lib/shellcheck_stamp_test.sh"
+    fi
+
     # Remove the template manifest - derived repos fetch the remote one on
     # every sync (template_update.sh curls the template URL), so this local
     # snapshot went stale at fork time (#448)

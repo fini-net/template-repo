@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# pre-commit hook: run 'just shellcheck' when the commit touches the
+# files the lint covers. Installed by 'just hooks_install' (git
+# config core.hooksPath .githooks); uninstall with
+# 'just hooks_uninstall' or 'git config --unset core.hooksPath'.
+set -euo pipefail
+
+# hooks normally run from the working-tree root, but this makes manual
+# invocation from anywhere behave the same
+cd "$(git rev-parse --show-toplevel)"
+
+# Nothing staged under the lint inputs (the root justfile or .just/)
+# means the recipes are unchanged - nothing to check. --quiet exits 1
+# when differences exist, which is exactly the handled case for the
+# if-guard (a bare call would abort under set -e).
+if git diff --cached --quiet -- justfile .just; then
+	exit 0
+fi
+
+if ! command -v just >/dev/null 2>&1; then
+	echo "pre-commit: 'just' is not on PATH - cannot run 'just shellcheck'" >&2
+	echo "pre-commit: fix PATH, commit with --no-verify to bypass, or 'just hooks_uninstall'" >&2
+	exit 1
+fi
+
+# 'just shellcheck' skips on a fresh .cache/shellcheck.stamp on its
+# own, so amends and re-commits of already-linted inputs stay fast -
+# and the stamp this run leaves behind is what lets the PR-time
+# _pr-hook shellcheck skip instead of rerunning
+exec just shellcheck

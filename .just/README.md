@@ -88,6 +88,16 @@ Automated shellcheck validation for bash scripts in just recipes:
 - **Detailed reporting** - Shows which file and recipe each issue is in, with colorized output
 - **Statistics** - Reports total scripts checked and issues found
 - **Exit codes** - Returns 1 if issues found, 0 if all scripts pass
+- **Result caching** - A fully-clean run writes a fingerprint of the lint inputs (justfile names + contents + shellcheck version) to `.cache/shellcheck.stamp` via `shellcheck_stamp.sh`; the next run skips with a printed note when the fingerprint matches. Shellcheck is deterministic on identical inputs, so a skip cannot miss a failure a full run would have caught, and a failed run neither writes nor clobbers the stamp
+- **`shellcheck_fresh` recipe** - Busts the stamp and forces a full lint, re-stamping on success
+
+### hooks.just - Git Hook Management
+
+Installs the tracked pre-commit hook so shellcheck runs at commit time, with the stamp shared by the PR-time lint:
+
+- **`hooks_install`** - Points git's `core.hooksPath` at the tracked `.githooks/` directory (no copying into `.git/hooks/`, so the hook is version-controlled with no copy drift), then routes through `_ensure_cache_ignored` so stamp writing is safe from the start
+- **`hooks_uninstall`** - Unsets `core.hooksPath`; the tracked `.githooks/` files stay
+- **The hook itself** (`.githooks/pre-commit`) - Runs `just shellcheck` only when the commit stages changes under `justfile` or `.just/` (via a `git diff --cached` pathspec), stays silent otherwise, and fails the commit with a PATH hint when `just` is missing. The stamp a clean commit leaves behind is what lets `_pr-hook` (from `just pr` and `just again`) skip the lint instead of rerunning it
 
 ### pr-hook.just - Pre-PR Hook Template
 
@@ -95,6 +105,7 @@ Optional pre-PR automation hook:
 
 - **Called automatically** - Invoked by `just pr` if this file exists
 - **Default checks** - Runs `just shellcheck`, `just editorconfig_check`, and `just claude_permissions_sort` before creating a PR
+- **Stamp-aware** - The `just shellcheck` call skips with a printed note when `.cache/shellcheck.stamp` is fresh (e.g., left by the pre-commit hook), so the PR flow never reruns a lint that already passed on identical inputs; `just shellcheck_fresh` forces the full run
 - **Customizable** - Replace or extend with project-specific tasks (e.g., Hugo rebuilds, asset compilation)
 - **Hidden recipe** - Uses `_pr-hook` naming to indicate internal use only
 

@@ -73,6 +73,8 @@ Available recipes:
     again                    # push changes, update PR description, and watch GHAs
     branch branchname        # start a new branch
     claude_review            # Claude's latest PR code review
+    hooks_install            # install the tracked .githooks/ via core.hooksPath
+    hooks_uninstall          # remove the core.hooksPath wiring (the tracked .githooks/ files stay)
     merge                    # merge PR and return to starting point
     pr                       # PR create v10.1
     pr_checks                # watch GHAs then check for Copilot suggestions
@@ -105,6 +107,7 @@ Available recipes:
     cue-verify               # use Cue to verify /.repo.toml validity and flag configuration
     editorconfig_check       # See: https://github.com/fini-net/template-repo/issues/329
     shellcheck               # run shellcheck on all bash scripts in just recipes
+    shellcheck_fresh         # bust the shellcheck stamp and force a full lint
 
     [Utility]
     clean_template           # clean debris out of template

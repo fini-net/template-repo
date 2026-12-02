@@ -121,8 +121,9 @@ recipe_tools_available() {
 build_shellcheck_workspace() {
 	local ws="$1"
 
-	mkdir -p "$ws/.just" "$ws/docs" "$ws/shims"
+	mkdir -p "$ws/.just/lib" "$ws/docs" "$ws/shims"
 	cp "$SHELLCHECK_JUST" "$ws/.just/"
+	cp "$REPO_ROOT/.just/lib/shellcheck_stamp.sh" "$ws/.just/lib/"
 	cp "$REPO_TOML_JUST" "$ws/.just/"
 	cp "$REPO_ROOT/.just/gh-process.just" "$ws/.just/"
 	cp "$REPO_ROOT/docs/repo-toml.cue" "$ws/docs/"

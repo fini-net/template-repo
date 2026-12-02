@@ -28,11 +28,12 @@ A good template for github repos with best practices adoption.
 
 ### Modular Justfile Architecture
 
-The [justfile](justfile) imports 11 modules from the [.just/](.just/) directory for a clean, maintainable workflow:
+The [justfile](justfile) imports 12 modules from the [.just/](.just/) directory for a clean, maintainable workflow:
 
 - ✅ [gh-process.just](.just/gh-process.just) - Complete PR lifecycle automation with smart check polling and AI review integration
 - ✅ [compliance.just](.just/compliance.just) - Repository health checks validating all GitHub community standards and branch protection
-- ✅ [shellcheck.just](.just/shellcheck.just) - Bash script linting that extracts and validates all scripts in just recipes
+- ✅ [shellcheck.just](.just/shellcheck.just) - Bash script linting that extracts and validates all scripts in just recipes, with fingerprint-stamp result caching so clean runs are never needlessly repeated
+- ✅ [hooks.just](.just/hooks.just) - Installs the tracked `.githooks/` pre-commit hook (`core.hooksPath`), so shellcheck runs at commit time and the PR-time lint can skip via the shared stamp
 - ✅ [cue-verify.just](.just/cue-verify.just) - Three-stage validation of [.repo.toml](.repo.toml) structure, flags, and GitHub sync
 - ✅ [claude.just](.just/claude.just) - Claude Code permission management with canonical sorting and structure validation
 - ✅ [copilot.just](.just/copilot.just) - Interactive Copilot suggestion picker, review refresh, and backup/rollback for applied suggestions

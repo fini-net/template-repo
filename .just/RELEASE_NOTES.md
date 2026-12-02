@@ -2,6 +2,62 @@
 
 This file tracks the evolution of the Git/GitHub workflow automation module.
 
+## December 2026
+
+### v11.7 - pre-commit shellcheck hook with a fingerprint stamp so the PR-time lint never reruns (2026-12-02)
+
+**`just hooks_install` wires a tracked `.githooks/pre-commit` into git via
+`core.hooksPath`, and the hook runs `just shellcheck` on every commit
+that stages a change under the lint inputs.** `core.hooksPath` (instead
+of copying into `.git/hooks/`) keeps the hook version-controlled with
+no copy drift - the tracked file IS the running hook - and a staged
+pathspec filter (`git diff --cached --quiet -- justfile .just`) keeps
+docs-only commits from waking the lint at all. The shim defers to the
+existing recipe rather than duplicating extraction logic, and it fails
+the commit (with a PATH hint) when `just` is missing, so `--no-verify`
+stays the one documented escape hatch.
+
+**`just shellcheck` is now stamp-aware, which is what makes the hook and
+the PR-time lint share work instead of repeating it.** A fully-clean
+run writes a fingerprint of its exact input set to
+`.cache/shellcheck.stamp` (names and contents of the root justfile plus
+every `.just/*.just`, plus the tool version), and the next run skips
+with a printed note when the fingerprint still matches. Shellcheck is
+deterministic on identical inputs, so a skip cannot miss a failure a
+full run would have caught - and because the fingerprint is
+content-based, every stale-stamp trap is closed by construction: edits
+after the last commit, `--no-verify` commits, branch switches, and
+shellcheck upgrades all invalidate it. `_pr-hook` needed no changes:
+the `just shellcheck` line it already runs (from both `just pr` and
+`just again`) simply gets fast. `just shellcheck_fresh` busts the
+stamp for a forced full run.
+
+**Stamping is best-effort and refuses to be clever at the edges.** A
+failed lint neither writes nor clobbers the stamp (the pre-commit hook
+blocks the commit anyway), and `stamp_write` refuses - warning, exit
+0, no file - when `.cache` is not gitignored, so the lint never edits
+tracked files to make its cache work; `hooks_install` routes through
+`_ensure_cache_ignored` up front so the stamp is safe from the first
+install. The stamp is local to a clone and gitignored, so it never
+travels in commits, and a torn write can only produce a stamp that
+fails the next match - the fail-safe direction is always a full run.
+
+**The new `.just/lib/shellcheck_stamp_test.sh` suite pins the whole
+contract (18 cases), and the cleanup contract carries it.** Source
+assertions hold the wiring in place (recipe skips on fresh and writes
+only on the all-pass path, the hook shim ships executable with its
+pathspec filter, `CLEANED_FILES` and `clean_template` both list the
+new suite), library cases drive the fingerprint and stamp lifecycle in
+scratch repos, recipe cases run the real recipe in sandbox workspaces
+(including the failed-run-never-stamps guarantee and the unignored-
+.cache refusal), and hook cases commit through `core.hooksPath` for
+real - justfile commits fire, docs commits stay silent, failures block,
+and a fresh stamp rides through. The suite joins `just coverage`'s
+glob, so CI runs it without a new workflow. One trap worth recording:
+a recipe-body comment line starting with the bare word `shellcheck` is
+parsed as a shellcheck directive and fails the lint with SC1073 - the
+first suite run caught exactly that in the new comment block.
+
 ## November 2026
 
 ### v11.6 - `just coverage`: kcov recipe, Codecov OIDC upload, template-only cleanup integration (2026-11-28)

@@ -36,6 +36,7 @@ CLEANED_FILES=(
 	".just/lib/wait_for_copilot_test.sh"
 	".just/lib/repo_toml_stub_test.sh"
 	".just/lib/compliance_test.sh"
+	".just/lib/shellcheck_stamp_test.sh"
 	".just/test"
 	".github/workflows/pr-body-tests.yml"
 	".github/workflows/checksums-verify.yml"
