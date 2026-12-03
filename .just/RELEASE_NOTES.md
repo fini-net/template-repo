@@ -2,6 +2,136 @@
 
 This file tracks the evolution of the Git/GitHub workflow automation module.
 
+## December 2026
+
+### v11.7 - pre-commit shellcheck hook with a fingerprint stamp so the PR-time lint never reruns (2026-12-02)
+
+**`just hooks_install` wires a tracked `.githooks/pre-commit` into git via
+`core.hooksPath`, and the hook runs `just shellcheck` on every commit
+that stages a change under the lint inputs.** `core.hooksPath` (instead
+of copying into `.git/hooks/`) keeps the hook version-controlled with
+no copy drift - the tracked file IS the running hook - and a staged
+pathspec filter (`git diff --cached --quiet -- justfile .just
+.shellcheckrc`) keeps docs-only commits from waking the lint at
+all. The shim defers to the
+existing recipe rather than duplicating extraction logic, and it fails
+the commit (with a PATH hint) when `just` is missing, so `--no-verify`
+stays the one documented escape hatch.
+
+**`just shellcheck` is now stamp-aware, which is what makes the hook and
+the PR-time lint share work instead of repeating it.** A fully-clean
+run writes a fingerprint of its exact input set to
+`.cache/shellcheck.stamp` (names and contents of the root justfile
+plus every `.just/*.just`, every `.just/lib/*.sh` script (a
+deliberate superset of the ones the extracted recipes source), the
+resolved `.just/repo-toml.sh` and `.shellcheckrc` with explicit
+absent-tokens when missing, plus the tool version), and
+the next run skips with a printed note when the fingerprint still
+matches. Shellcheck is deterministic on identical inputs, so a skip
+cannot miss a failure a full run would have caught - and because the
+fingerprint is content-based, every stale-stamp trap is closed by
+construction: edits after the last commit, `--no-verify` commits,
+branch switches, and tool upgrades all invalidate it. `_pr-hook`
+needed no changes: the `just shellcheck` line it already runs (from
+both `just pr` and `just again`) simply gets fast. `just
+shellcheck_fresh` busts the stamp for a forced full run.
+
+**The review rounds hardened the edges the static read found.** The
+lint follows `source` lines with `-x` into `.just/lib/*.sh` and the
+resolved `.just/repo-toml.sh`, and reads `.shellcheckrc` - so all of
+those became fingerprint inputs (every `.just/lib/*.sh` is hashed, a
+deliberate superset of the sourced ones), the skip check moved after
+the recipe's repo-toml normalization so it hashes the resolved
+state (real file or absent-token), and the environment joined the
+input set too: `SHELLCHECK_OPTS` and every rc file on the tool's
+search path outside the repo (ancestor directories up to and
+including the filesystem root, `$HOME`, and the XDG config
+`${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc`) hash like any
+file under version control. Git-config scopes got their own harden-
+ing - `--get` reads local then global then system while `--unset`
+writes local only, so both recipes probe `--local` explicitly:
+`hooks_install` distinguishes a repo-local value it refuses to
+clobber (normalizing `./.githooks` and absolute forms of the same
+directory) from a global value it only notes, and `hooks_uninstall`
+refuses to unset a repo-local value it does not recognize as its
+own `.githooks` (a foreign husky/lefthook setup is left alone with
+a manual-removal hint). The `.git/hooks` takeover warning resolves
+its directory through `git rev-parse --git-path hooks`, which also
+works in worktrees and submodules where `.git` is a file. The
+payload itself is fail-closed end to end: it is built through a
+temp file rather than a pipe (a mid-read failure cannot produce a
+partial hash), the hasher runs alone so a failing or silent hasher
+yields no fingerprint instead of an empty one (an empty stamp
+could otherwise match empty-to-empty as "fresh"), `mktemp` failure
+warns and degrades to no caching instead of aborting silently
+under the caller's `set -e`, cleanup is explicit on every path - a
+RETURN trap was tried and reverted: bash traps are shell-global,
+so one set inside the function stayed installed after it returned
+and fired again on later source completions with its variable out
+of scope - and the recipe captures the fingerprint once,
+immediately before the lint starts reading, and stamps exactly
+that value on success, so an edit made mid-lint cannot leave a
+stamp for content the run never examined. The hook's staged
+pathspec gained `.shellcheckrc` to mirror the fingerprint inputs.
+Two behavioral caveats are settled in documentation rather than
+code - partial staging can commit content the working-tree lint
+never examined (the standard pre-commit caveat), and `.githooks/`
+ships with the checkout but sits outside the template sync
+system's `.just/` charter (#382), so `update_from_template` does
+not carry it - and one manifest rule landed in CLAUDE.md:
+review-fix commits carry the same `gh-process vX.Y` token as the
+main commit, or their entries land blank until the post-merge
+regeneration on main.
+
+**Stamping is best-effort and refuses to be clever at the edges.** A
+failed lint neither writes nor clobbers the stamp (the pre-commit hook
+blocks the commit anyway), and `stamp_write` refuses - warning, exit
+0, no file - when `.cache` is not gitignored, so the lint never edits
+tracked files to make its cache work; `hooks_install` routes through
+`_ensure_cache_ignored` up front so the stamp is safe from the first
+install. The stamp is local to a clone and gitignored, so it never
+travels in commits, and a torn write can only produce a stamp that
+fails the next match - the fail-safe direction is always a full run.
+
+**The new `.just/lib/shellcheck_stamp_test.sh` suite pins the whole
+contract (31 cases), and the cleanup contract carries it.** Source
+assertions hold the wiring in place (recipe skips on fresh and writes
+only on the all-pass path, the hook shim ships executable with its
+pathspec filter, the hook-pathspec and fingerprint input lists are
+pinned to the same tokens so they cannot drift apart,
+`CLEANED_FILES` and `clean_template` both list the
+new suite), library cases drive the fingerprint and stamp lifecycle in
+scratch repos, recipe cases run the real recipe in sandbox workspaces
+(including the failed-run-never-stamps guarantee and the unignored-
+.cache refusal), and hook cases commit through `core.hooksPath` for
+real - justfile commits fire, docs commits stay silent, failures block,
+and a fresh stamp rides through. The #483 review round added the
+input-coverage cases (a sourced lib script, a `.shellcheckrc`, and a
+repo-toml.sh appearing after a stub-path stamp all bust the
+fingerprint or force a re-lint), the environment cases
+(`SHELLCHECK_OPTS` and a HOME rc file are inputs, and the
+precomputed-argument `stamp_write` stamps what the lint examined,
+not the post-edit tree), the fail-closed hasher case (a sha256sum
+shim that always fails yields rc 1 and a warning, never an empty
+fingerprint - a failing mktemp gets the same treatment), the
+`hooks_install` scope guards
+(clobber refusal, `./.githooks` normalization, global-override note,
+global-only uninstall, a foreign repo-local value left alone by
+uninstall), the fail-closed fingerprint case (an unreadable input
+produces no partial hash), the no-lingering-trap regression (after
+any call, `trap -p RETURN` is empty and later function calls and
+source completions survive under `set -u` - the pinned lesson of
+the reverted RETURN-trap approach), the fresh-recipe re-stamp
+assertion, and the hook paths that round the
+coverage out: a `.shellcheckrc`-only commit fires, and a missing
+`just` on PATH fails the hook with its PATH hint. The suite joins
+`just coverage`'s
+glob, so CI runs it without a new workflow. One trap worth recording:
+a recipe-body comment line starting with the bare word `shellcheck`
+(or any word it prefix-matches, like `shellcheckrc`) is
+parsed as a shellcheck directive and fails the lint with SC1073 -
+the local battery caught all four occurrences before push.
+
 ## November 2026
 
 ### v11.6 - `just coverage`: kcov recipe, Codecov OIDC upload, template-only cleanup integration (2026-11-28)

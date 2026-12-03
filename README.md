@@ -28,11 +28,12 @@ A good template for github repos with best practices adoption.
 
 ### Modular Justfile Architecture
 
-The [justfile](justfile) imports 11 modules from the [.just/](.just/) directory for a clean, maintainable workflow:
+The [justfile](justfile) imports 12 modules from the [.just/](.just/) directory for a clean, maintainable workflow:
 
 - ✅ [gh-process.just](.just/gh-process.just) - Complete PR lifecycle automation with smart check polling and AI review integration
 - ✅ [compliance.just](.just/compliance.just) - Repository health checks validating all GitHub community standards and branch protection
-- ✅ [shellcheck.just](.just/shellcheck.just) - Bash script linting that extracts and validates all scripts in just recipes
+- ✅ [shellcheck.just](.just/shellcheck.just) - Bash script linting that extracts and validates all scripts in just recipes, with fingerprint-stamp result caching so clean runs are never needlessly repeated
+- ✅ [hooks.just](.just/hooks.just) - Installs the tracked `.githooks/` pre-commit hook (`core.hooksPath`), so shellcheck runs at commit time and the PR-time lint can skip via the shared stamp
 - ✅ [cue-verify.just](.just/cue-verify.just) - Three-stage validation of [.repo.toml](.repo.toml) structure, flags, and GitHub sync
 - ✅ [claude.just](.just/claude.just) - Claude Code permission management with canonical sorting and structure validation
 - ✅ [copilot.just](.just/copilot.just) - Interactive Copilot suggestion picker, review refresh, and backup/rollback for applied suggestions
@@ -84,8 +85,7 @@ Fifteen workflows handle automation and quality, all hardened with [StepSecurity
 - ✅ [PR body update tests](.just/lib/pr_body_test.sh) - Validates PR description generation logic with fixture-based test cases
 - ✅ [Template sync tests](.just/lib/template_sync_test.sh) - Tests safe template update system with fixture scenarios (update script + recipe gates)
 - ✅ [Copilot-wait tests](.just/lib/wait_for_copilot_test.sh) - Tests the shared Copilot review poll/state machine with mocked `gh` fixtures
-- ✅ [Code coverage](.just/testing.just) - `just coverage` runs every suite under kcov and merges a report scoped to the `.just/lib/` recipe implementations, uploaded to Codecov by the [codecov workflow](.github/workflows/codecov.yml)
-- ✅ [Shared utility library](.just/lib/common.sh) - Cross-platform checksum computation used by template sync
+- ✅ [Code coverage](.just/testing.just) - `just coverage` runs every suite under kcov and merges a report scoped to the `.just/lib/` recipe implementations, uploaded to Codecov by the [codecov workflow](.github/workflows/codecov.yml) - ✅ [Shared utility library](.just/lib/common.sh) - Cross-platform checksum computation used by template sync
 
 ### Additional Features
 
@@ -164,3 +164,4 @@ I went with the [GPL2 license](LICENSE), but the MIT license is also worth consi
 - I've really enjoyed building projects with [just](https://just.systems/man/en/).
 - The [GitHub CLI](https://cli.github.com/) makes browser-free workflows not only
   possible, but fun.
+- Most of the development for this repo was done with OpenCode and glm-5.* models.

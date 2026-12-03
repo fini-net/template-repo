@@ -119,6 +119,24 @@ compliance_test:
         exit 1
     fi
 
+# test the shellcheck result stamp: skip-on-fresh wiring, fingerprint
+# sensitivity, failed-run no-stamp guarantees, pre-commit hook
+# behavior, and hooks_install (source assertions + library/recipe/hook
+# mode cases)
+[group('Testing/Automation')]
+shellcheck_stamp_test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    echo "{{BLUE}}Testing shellcheck stamp caching...{{NORMAL}}"
+
+    if .just/lib/shellcheck_stamp_test.sh; then
+        echo "{{GREEN}}All shellcheck stamp tests passed!{{NORMAL}}"
+    else
+        echo "{{RED}}Some shellcheck stamp tests failed{{NORMAL}}"
+        exit 1
+    fi
+
 # run every test suite under kcov and merge into one report, scoped to
 # the production scripts the just recipes drive (the recipe bodies in
 # .just/*.just shell out to these; just itself executes recipe bodies

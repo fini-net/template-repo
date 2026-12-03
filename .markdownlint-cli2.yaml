@@ -1,4 +1,6 @@
 ignores:
   - .just/test/fixtures/**
   - .opencode/**
+globs:
+  - "**/*.md"
 config: .markdownlint.yml

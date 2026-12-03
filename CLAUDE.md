@@ -14,6 +14,7 @@ This repo uses `just` (command runner) for all development tasks. The workflow i
 
 > **AI agents:** Do not run `just pr`. Hand off to the user so they can review and create the PR themselves.
 
+0. (once per clone, optional) `just hooks_install` - Install the tracked `.githooks/pre-commit` via `core.hooksPath`; it runs `just shellcheck` on commits that touch `justfile` or `.just/`, and the stamp it leaves lets the PR-time lint skip
 1. `just branch <name>` - Create a new feature branch (format: `$USER/YYYY-MM-DD-<name>`)
 2. Make changes and commit. The first commit on a branch must start with an emoji followed by a `[topic_area]` tag (e.g., `🚀 [docs] update CLAUDE.md`, `🐛 [fix] correct typo`). The emoji is a free choice by the committer — there is no recipe that picks one for you. This first commit message becomes the PR title.
     - For changes to a CHECKSUMS-tracked `.just/*` file: also bump the version and add a release-notes entry, as described in [Versioning `.just/*` changes](#versioning-just-changes).
@@ -63,7 +64,10 @@ This repo uses `just` (command runner) for all development tasks. The workflow i
 - `just release_age` - Check how long ago the last release was
 - `just clean_template` - Generate a clean README from template (strips template documentation), repoint `.repo.toml` [urls] at this repo and sync its real description/topics from GitHub, and remove other files that are not required
 - `just compliance_check` - Run custom repo compliance checks
-- `just shellcheck` - Run shellcheck on all bash scripts in just recipes
+- `just shellcheck` - Run shellcheck on all bash scripts in just recipes (skips when `.cache/shellcheck.stamp` is fresh; the pre-commit hook and PR-time `_pr-hook` share the stamp)
+- `just shellcheck_fresh` - Bust the stamp and run the full shellcheck lint
+- `just hooks_install` - Install the tracked `.githooks/` pre-commit hook via `core.hooksPath`
+- `just hooks_uninstall` - Unset `core.hooksPath` (the tracked `.githooks/` files stay)
 - `just cue-verify` - Verify `.repo.toml` validity and flag configuration
 - `just cue-sync-from-github` - Sync description and topics from GitHub API into `.repo.toml`
 - `just repo_toml_generate` - Generate shell variables from `.repo.toml`
@@ -80,12 +84,13 @@ This repo uses `just` (command runner) for all development tasks. The workflow i
 
 ### Modular justfile structure
 
-The main `justfile` imports ten modules:
+The main `justfile` imports twelve modules:
 
 - `.just/compliance.just` - Custom compliance checks for repo health (validates all GitHub community standards)
 - `.just/gh-process.just` - Git/GitHub workflow automation (core PR lifecycle)
 - `.just/pr-hook.just` - Optional pre-PR hooks for project-specific automation (e.g., Hugo rebuilds)
-- `.just/shellcheck.just` - Shellcheck linting for bash scripts in just recipes
+- `.just/shellcheck.just` - Shellcheck linting for bash scripts in just recipes (stamp-cached via `.just/lib/shellcheck_stamp.sh`)
+- `.just/hooks.just` - Git hook management: installs the tracked `.githooks/pre-commit` (which runs the stamp-aware shellcheck) via `core.hooksPath`
 - `.just/cue-verify.just` - File format validation using Cue
 - `.just/claude.just` - Claude Code permission management
 - `.just/copilot.just` - GitHub Copilot integration recipes (interactive suggestion picker, review refresh)
@@ -140,6 +145,8 @@ The `.just/shellcheck.just` module extracts and validates bash scripts:
 - **Temporary file handling** - Creates temporary files for each script and runs shellcheck with `-x -s bash` flags
 - **Detailed reporting** - Shows which file and recipe each issue is in, with colored output
 - **Exit code** - Returns 1 if issues found, 0 if all scripts pass
+- **Result caching** - A fully-clean run writes a fingerprint of the full lint input set to `.cache/shellcheck.stamp` via `.just/lib/shellcheck_stamp.sh`: the justfiles, every `.just/lib/*.sh` script (a deliberate superset of what the extracted recipes actually source - the lint follows `source` lines with `-x`, and over-hashing only costs a redundant full lint), the resolved `.just/repo-toml.sh` and `.shellcheckrc` (explicit absent-tokens when missing), the rc files on the tool's search path outside the repo (ancestor directories, `$HOME`, XDG config), `SHELLCHECK_OPTS`, and the shellcheck version. The next run skips with a printed note when the fingerprint matches, because identical inputs to a deterministic tool cannot produce new failures. The skip check runs after the recipe's repo-toml normalization so it hashes the resolved state, the payload is built through a temp file so a mid-read failure yields no fingerprint at all (a failing or silent hasher is refused the same way - empty output never becomes a fingerprint that could later match an empty stamp), and the recipe captures the fingerprint once before the lint starts and stamps exactly that value on success - so an edit made mid-lint cannot leave a stamp for content the run never examined. `just shellcheck_fresh` forces a full run
+- **Pre-commit hook** - `.githooks/pre-commit` (installed by `just hooks_install`, which sets `core.hooksPath`) runs the stamp-aware recipe on commits that stage changes under `justfile`, `.just/`, or `.shellcheckrc` (the trigger pathspec mirrors the fingerprint's input set); the stamp it leaves behind is what lets the PR-time `_pr-hook` lint skip instead of rerunning. The hook is silent for commits that touch none of those, fails closed when `just` is missing from PATH, and never writes a stamp for a failed run. The hook decides from the staged diff, but the lint examines the working tree - with partial staging (`git add -p`) the commit may not be exactly what was linted (the standard pre-commit caveat). `hooks_install` refuses to overwrite a different repo-local `core.hooksPath` (husky, lefthook, etc. - normalizing `./.githooks` and absolute forms of the same directory), notes but does not touch a global `core.hooksPath` (the local write only overrides it per-repo), and warns via `git rev-parse --git-path hooks` when `.git/hooks/` content will stop running (nothing is migrated - the resolved path also works in worktrees and submodules, where `.git` is a file); `hooks_uninstall` probes `--local` so a global-only value prints a note instead of crashing the unset, and refuses to unset a repo-local value it does not recognize as its own `.githooks` (a foreign setup is left alone with a manual-removal hint). `.githooks/` ships with the checkout but is outside the template sync system's `.just/` charter, so `update_from_template` does not carry it
 
 ### Claude Code permission management
 
@@ -207,6 +214,7 @@ The `.just/testing.just` module provides automated testing:
 - **asciinema_cache_test** - Tests the `_ensure_cache_ignored` recording guard using `.just/lib/asciinema_cache_test.sh`
 - **repo_toml_stub_test** - Tests repo-toml stub sandboxing and the `repo_toml_check` stub sentinel using `.just/lib/repo_toml_stub_test.sh`
 - **compliance_test** - Tests the `compliance_check` OpenSSF heuristics using `.just/lib/compliance_test.sh` (portable grep boundaries and media/executable classification, with patterns extracted live from `compliance.just` so recipe drift fails the suite)
+- **shellcheck_stamp_test** - Tests the shellcheck result stamp using `.just/lib/shellcheck_stamp_test.sh` (source assertions pin the recipe/hook wiring; library, recipe, and hook-mode cases drive the real `shellcheck_stamp.sh`, the real `shellcheck` recipe in sandbox workspaces, and the real `.githooks/pre-commit` through `core.hooksPath` commits). Runs in CI via the `coverage` workflow: `codecov.yml` invokes `just coverage`, which globs every `.just/lib/*_test.sh` on PRs that touch `.just/**` - no per-suite workflow needed
 - **coverage** - Runs every `.just/lib/*_test.sh` suite under kcov and merges one Cobertura report at `.cache/coverage/cobertura.xml`, scoped to production scripts in `.just/lib/` (harnesses and sandboxed copies excluded). kcov quirks handled inside the recipe: `--bash-parser` for macOS's 3.2 `/bin/bash` (bash 4.2+ required for `BASH_XTRACEFD`), `ulimit -n 1024` for the FD_SETSIZE pipe limit, and a version-stable merge path. Template-only: the codecov workflow, root `codecov.yml`, and testing.just all strip for derived repos
 - **Test fixtures** - Located in `.just/test/fixtures/` (`pr_bodies/`, `template_sync/`, `wait_for_copilot/`, `cue_sync/`, `repo_urls/`, `asciinema_cache/`)
 
@@ -260,7 +268,7 @@ A CHECKSUMS-tracked change requires **three** coupled actions on the same branch
 
 These three actions always go together and apply equally to every CHECKSUMS-tracked file. A change to `compliance.just` (for example) still bumps the version in `gh-process.just` and still adds a `RELEASE_NOTES.md` entry — there is a single rolling version across all `.just/*` modules, not per-module versions.
 
-**One bump per PR.** The `vX.Y` token identifies what a PR ships, so a branch bumps the version at most once. Review-driven fixes folded into an open PR keep the same version: extend the existing `RELEASE_NOTES.md` entry in place rather than adding a new one, and re-run `just checksums_generate` in a fresh distinct commit (keeping the `regenerate CHECKSUMS for vX.Y` form — the version digits do not change). Start a new bump only on a later branch, after the previous version has merged.
+**One bump per PR.** The `vX.Y` token identifies what a PR ships, so a branch bumps the version at most once. Review-driven fixes folded into an open PR keep the same version: extend the existing `RELEASE_NOTES.md` entry in place rather than adding a new one, and re-run `just checksums_generate` in a fresh distinct commit (keeping the `regenerate CHECKSUMS for vX.Y` form — the version digits do not change). The fix commit itself must also carry the same `gh-process vX.Y` token in its first line (e.g., `🩹 [just] gh-process v11.7 review fix: ...`): `generate_checksums.sh` extracts each entry's version from a `vX.Y` regex on the commit subject, so a tokenless fix commit lands its manifest entries with a blank version, and only a post-merge regeneration on main can relabel them. Start a new bump only on a later branch, after the previous version has merged.
 
 **RELEASE_NOTES.md indentation.** Numbered-list continuation lines in `RELEASE_NOTES.md` entries must be indented by a multiple of 2 spaces (2 or 4). Never use the 3-space indent that visually aligns under the list marker — `.editorconfig` sets `indent_size = 2` for `*.md`, and editorconfig-checker fails CI on any indent that is not a multiple of 2. This has regressed three times (#289 twice, #317 once), usually when a follow-up commit appends list items. `just editorconfig_check` now guards this in `_pr-hook`, which runs before every `just pr` / `just again` push.
 
