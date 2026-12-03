@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-02T21:14:58Z",
+  "generated_at": "2026-12-03T00:03:59Z",
   "template_repo": "https://github.com/fini-net/template-repo",
   "files": {
     ".just/claude.just": {"versions": [
@@ -1318,11 +1318,19 @@
 ]},
     ".just/shellcheck.just": {"versions": [
         {
+          "checksum": "a7c468cc27c8fe90be26bc6ccbf4d50ad9f240cf31298cf466649890b7f67de5",
+          "commit": "edf48deec90a8beb6888748f8ad9955b9fe5986f",
+          "date": "2026-12-02T16:03:58-08:00",
+          "version": "v11.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "3f70fcb17b72fe948972e174b8aebaa7b860af7c9980b18678471794374d4264",
           "commit": "dbcbf0fdc977e2d28b8499d788849b8647b1c1a8",
           "date": "2026-12-02T13:11:14-08:00",
           "version": "v11.7",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1964,11 +1972,19 @@
 ]},
     ".just/lib/shellcheck_stamp_test.sh": {"versions": [
         {
+          "checksum": "9f43a48bcae51b5e368b3eaf833e94c97cf7d3972b724bb48264e8dc7e1ea4ef",
+          "commit": "edf48deec90a8beb6888748f8ad9955b9fe5986f",
+          "date": "2026-12-02T16:03:58-08:00",
+          "version": "v11.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "935fbea1e4a0fb0c81f3af61dd653622a4195b22dc7edc6d51141be318f60aec",
           "commit": "b145116a3d09e015fad129c18a798ad768324b7b",
           "date": "2026-12-02T13:14:57-08:00",
           "version": "v11.7",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -2005,11 +2021,19 @@
 ]},
     ".just/lib/shellcheck_stamp.sh": {"versions": [
         {
+          "checksum": "34bbdf18b58eeddc945919903075b03b157e2820cee17d2d0e4bd27521d901a4",
+          "commit": "edf48deec90a8beb6888748f8ad9955b9fe5986f",
+          "date": "2026-12-02T16:03:58-08:00",
+          "version": "v11.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "76474e7f3854f354cd9979056cad5a3c8fa24adc9410fd365783fc79d344d91b",
           "commit": "b145116a3d09e015fad129c18a798ad768324b7b",
           "date": "2026-12-02T13:14:57-08:00",
           "version": "v11.7",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
