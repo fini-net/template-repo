@@ -69,7 +69,8 @@ stamps exactly that value on success: an edit made while the lint
 runs can no longer leave a stamp for content the run never examined.
 Environment configuration joined the input set the same way: the
 lint honors `SHELLCHECK_OPTS` and rc files found on its search path
-outside the repo (ancestor directories, `$HOME`, and the XDG config
+outside the repo (ancestor directories up to and including the
+filesystem root, `$HOME`, and the XDG config
 `${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc`), so those are
 hashed like any file under version control. The temp file the
 payload is built in is guarded on every side now: `mktemp` failure

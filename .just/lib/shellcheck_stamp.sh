@@ -86,7 +86,8 @@ stamp_fingerprint() {
 	# walk is a conservative superset rather than a faithful mirror -
 	# the tool's search may anchor at the cwd or at the script being
 	# checked (the lint runs temp copies), and hashing the repo's
-	# ancestors covers the plausible cases either way. An ancestor or
+	# ancestors up to and including the filesystem root covers the
+	# plausible cases either way. An ancestor or
 	# home rc changing what the tool flags is an
 	# input change like any other (#483 review round 6). Absolute
 	# paths make these entries machine-local - which is fine, the
@@ -96,6 +97,9 @@ stamp_fingerprint() {
 		[[ -f "$d/.shellcheckrc" ]] && inputs+=("$d/.shellcheckrc")
 		d="${d%/*}"
 	done
+	# the loop terminates at the root without checking it - close
+	# the gap for parity with the tool's search (#483 review round 9)
+	[[ -f "/.shellcheckrc" ]] && inputs+=("/.shellcheckrc")
 	if [[ -n "${HOME:-}" && -f "$HOME/.shellcheckrc" ]]; then
 		inputs+=("$HOME/.shellcheckrc")
 	fi
