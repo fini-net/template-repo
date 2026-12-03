@@ -21,8 +21,10 @@ shellcheck:
     # script - a deliberate superset of the ones recipes source; the
     # lint follows sources with -x, so over-hashing only costs a
     # redundant full lint - the resolved .just/repo-toml.sh and
-    # .shellcheckrc, and the version of the lint tool) to
-    # .cache/shellcheck.stamp. When the
+    # .shellcheckrc, the rc files on the tool's search path outside
+    # the repo (ancestor directories, $HOME), SHELLCHECK_OPTS, and
+    # the version of the lint tool) to .cache/shellcheck.stamp. When
+    # the
     # fingerprint still matches, the inputs are identical to a run
     # that already passed, and the tool is deterministic, so a skip
     # cannot miss anything a full run would have caught. The
@@ -111,6 +113,16 @@ shellcheck:
         echo "{{GREEN}}✓ shellcheck already clean on these justfiles ({{CYAN}}.cache/shellcheck.stamp{{NORMAL}} is fresh) - skipping{{NORMAL}}"
         echo "{{BLUE}}Force a full run with: just shellcheck_fresh{{NORMAL}}"
         exit 0
+    fi
+
+    # Capture the fingerprint ONCE, right before the lint starts
+    # reading files, and stamp exactly this value on success: a file
+    # edited while the lint runs can no longer leave a stamp for
+    # content the run never examined (#483 review round 6). An empty
+    # capture (fingerprint failure) just means no caching this run.
+    STAMP_FP=""
+    if [[ "$STAMP_LIB_OK" == "true" ]]; then
+        STAMP_FP=$(stamp_fingerprint) || STAMP_FP=""
     fi
 
     echo "{{MAGENTA}}Running shellcheck on bash scripts in just recipes...{{NORMAL}}"
@@ -242,9 +254,10 @@ shellcheck:
         # record the clean run so the next invocation (pre-commit,
         # _pr-hook during just pr / again, or manual) can skip -
         # best-effort: a missed write (e.g. .cache not gitignored)
-        # only costs the next run a full lint, never a missed failure
-        if [[ "$STAMP_LIB_OK" == "true" ]]; then
-            stamp_write || true
+        # only costs the next run a full lint, never a missed
+        # failure. STAMP_FP is the pre-lint capture above
+        if [[ "$STAMP_LIB_OK" == "true" && -n "$STAMP_FP" ]]; then
+            stamp_write "$STAMP_FP" || true
         fi
         exit 0
     else

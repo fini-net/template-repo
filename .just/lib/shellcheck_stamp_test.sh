@@ -18,7 +18,9 @@
 #   - library-mode: fingerprint stability, content/file-set
 #     sensitivity, the #483 review cases (sourced lib scripts,
 #     .shellcheckrc, repo-toml.sh presence all bust the fingerprint,
-#     and an unreadable input fails closed with no partial hash),
+#     SHELLCHECK_OPTS and out-of-repo rc files are inputs too, an
+#     unreadable input fails closed with no partial hash, and the
+#     precomputed-argument stamp_write stamps what the lint examined),
 #     the write -> fresh -> mutate -> stale lifecycle, and the
 #     refuse-to-write-when-.cache-is-unignored guard (drives the
 #     real .just/lib/shellcheck_stamp.sh in scratch git repos)
@@ -161,8 +163,13 @@ test_shellcheck_wiring() {
 		|| problems+="recipe does not source the stamp library; "
 	grep -q 'stamp_is_fresh' "$SHELLCHECK_JUST" \
 		|| problems+="recipe never calls stamp_is_fresh; "
-	grep -q 'stamp_write || true' "$SHELLCHECK_JUST" \
-		|| problems+="recipe lost the best-effort stamp_write; "
+	# fixed-string greps: the $ literals are the thing being pinned
+	# shellcheck disable=SC2016  # recipe text under test, not expansion
+	grep -qF 'STAMP_FP=$(stamp_fingerprint) || STAMP_FP=""' "$SHELLCHECK_JUST" \
+		|| problems+="recipe lost the pre-lint fingerprint capture; "
+	# shellcheck disable=SC2016  # recipe text under test, not expansion
+	grep -qF 'stamp_write "$STAMP_FP" || true' "$SHELLCHECK_JUST" \
+		|| problems+="recipe lost the best-effort stamp_write of the pre-lint capture; "
 	grep -q 'is fresh) - skipping' "$SHELLCHECK_JUST" \
 		|| problems+="skip message marker missing; "
 	grep -q '^shellcheck_fresh:' "$SHELLCHECK_JUST" \
@@ -289,6 +296,86 @@ test_fingerprint_covers_lint_inputs() {
 	[[ "$fp1" != "$fp2" ]] || problems+="fingerprint insensitive to repo-toml.sh appearing; "
 
 	report_recipe_case "$label" "$problems" "library fingerprint in $ws"
+	rm -rf "$ws"
+}
+
+# #483 review round 6: environment configuration is a lint input too.
+# SHELLCHECK_OPTS and the rc files outside the repo (ancestor
+# directories, $HOME) change what the tool flags, so they must bust
+# the fingerprint like any file under version control would.
+test_fingerprint_covers_environment() {
+	local ws="" fakehome="" fp1="" fp2="" problems=""
+	local label="fingerprint covers SHELLCHECK_OPTS and out-of-repo rc files (#483 round 6)"
+
+	ws=$(mktemp -d -t stamp_env.XXXXXX)
+	fakehome="$ws/fakehome"
+	mkdir -p "$ws/.just" "$fakehome"
+	printf '%s\n' "hello:" "    #!/usr/bin/env bash" "    echo hi" >"$ws/justfile"
+
+	fp1=$(cd "$ws" && stamp_fingerprint) || problems+="baseline fingerprint failed; "
+
+	# SHELLCHECK_OPTS changes what the tool flags - subshell export
+	# so the harness env stays clean
+	fp2=$(export SHELLCHECK_OPTS="-o all"; cd "$ws" && stamp_fingerprint) \
+		|| problems+="SHELLCHECK_OPTS fingerprint failed; "
+	[[ "$fp1" != "$fp2" ]] \
+		|| problems+="fingerprint insensitive to SHELLCHECK_OPTS; "
+
+	# an rc file in $HOME (outside the repo) is on the tool's search
+	# path - a HOME override keeps the harness's real home out of it
+	printf '%s\n' "disable=SC2086" >"$fakehome/.shellcheckrc"
+	fp2=$(HOME="$fakehome"; cd "$ws" && stamp_fingerprint) \
+		|| problems+="HOME-rc fingerprint failed; "
+	[[ "$fp1" != "$fp2" ]] \
+		|| problems+="fingerprint insensitive to a HOME rc file; "
+
+	report_recipe_case "$label" "$problems" "library fingerprint in $ws"
+	rm -rf "$ws"
+}
+
+# #483 review round 6: stamp_write with a precomputed argument stamps
+# exactly what the caller captured BEFORE the lint - an edit made
+# mid-lint can no longer leave a stamp for content the run never saw.
+# The stamp matching the pre-edit state (and NOT the post-edit tree)
+# is the whole point.
+test_stamp_write_precomputed() {
+	local ws="" fp1="" fp2="" problems="" fresh_rc=0
+	local label="stamp_write stamps the pre-lint capture, not the post-edit tree (#483 round 6)"
+
+	ws=$(mktemp -d -t stamp_precmp.XXXXXX)
+	mkdir -p "$ws/.just"
+	printf '%s\n' "hello:" "    #!/usr/bin/env bash" "    echo hi" >"$ws/justfile"
+	git -C "$ws" init -q
+	printf '%s\n' '/.cache' >"$ws/.gitignore"
+
+	fp1=$(cd "$ws" && stamp_fingerprint) || problems+="pre-lint fingerprint failed; "
+
+	# simulate a file edited while the lint runs
+	printf '%s\n' "hello:" "    #!/usr/bin/env bash" "    echo edited" >"$ws/justfile"
+
+	if ! (cd "$ws" && stamp_write "$fp1"); then
+		problems+="precomputed stamp_write failed; "
+	fi
+	if [[ "$(cat "$ws/.cache/shellcheck.stamp")" != "$fp1" ]]; then
+		problems+="stamp does not hold the pre-lint capture; "
+	fi
+
+	# the stamp reflects the pre-edit state, so the post-edit tree is
+	# stale - the next run lints rather than skipping
+	fresh_rc=0
+	(cd "$ws" && stamp_is_fresh) || fresh_rc=$?
+	[[ "$fresh_rc" -ne 0 ]] \
+		|| problems+="post-edit tree incorrectly considered fresh; "
+
+	# the no-argument form still recomputes (library callers, tests)
+	if ! (cd "$ws" && stamp_write); then
+		problems+="recomputing stamp_write failed; "
+	fi
+	fp2=$(cat "$ws/.cache/shellcheck.stamp")
+	[[ -n "$fp2" && "$fp2" != "$fp1" ]] \
+		|| problems+="no-argument form did not recompute; "
+
+	report_recipe_case "$label" "$problems" "library lifecycle in $ws"
 	rm -rf "$ws"
 }
 
@@ -965,8 +1052,10 @@ main() {
 	if recipe_tools_available git && hasher_available; then
 		test_fingerprint_behavior
 		test_fingerprint_covers_lint_inputs
+		test_fingerprint_covers_environment
 		test_fingerprint_fails_closed_on_unreadable_input
 		test_stamp_lifecycle
+		test_stamp_write_precomputed
 		test_write_refuses_unignored
 	else
 		echo -e "${YELLOW}Skipping library-mode tests (need git and a sha256 hasher on PATH)${NORMAL}"

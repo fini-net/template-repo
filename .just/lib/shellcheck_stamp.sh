@@ -26,7 +26,11 @@
 #                       rc 1 (with a stderr warning) when no hasher
 #                       is available, so caching degrades to off
 #   stamp_is_fresh    - rc 0 iff the stamp matches the current inputs
-#   stamp_write       - record a clean run; refuses (warns, rc 0)
+#   stamp_write       - record a clean run; an optional argument is a
+#                       fingerprint precomputed before the lint ran,
+#                       so the stamp covers exactly what the lint
+#                       examined (closes the check-then-stamp race,
+#                       #483 review round 6); refuses (warns, rc 0)
 #                       when .cache is not gitignored
 #
 # Paths are repo-root relative, matching how just recipes run.
@@ -74,6 +78,20 @@ stamp_fingerprint() {
 			inputs+=("__ABSENT__/$f")
 		fi
 	done
+	# the tool also reads rc files OUTSIDE the repo: ones found in
+	# ancestor directories on its config search, and $HOME's. An
+	# ancestor or home rc changing what the tool flags is an
+	# input change like any other (#483 review round 6). Absolute
+	# paths make these entries machine-local - which is fine, the
+	# stamp never leaves the clone it was written in
+	local d="${PWD%/*}"
+	while [[ -n "$d" ]]; do
+		[[ -f "$d/.shellcheckrc" ]] && inputs+=("$d/.shellcheckrc")
+		d="${d%/*}"
+	done
+	if [[ -n "${HOME:-}" && -f "$HOME/.shellcheckrc" ]]; then
+		inputs+=("$HOME/.shellcheckrc")
+	fi
 	# empty-array expansion under set -u crashes bash 3.2 (macOS) -
 	# the same trap RELEASE_NOTES v11.6 documents for the if/else
 	# workaround in the release recipe. A repo without a justfile
@@ -94,7 +112,10 @@ stamp_fingerprint() {
 	local stream=""
 	stream=$(mktemp)
 	# the tool version is part of the input: an upgrade can introduce
-	# new findings, so it must bust the stamp
+	# new findings, so it must bust the stamp. So is SHELLCHECK_OPTS -
+	# env-var configuration changes what the tool flags exactly like
+	# an rc file does (#483 review round 6)
+	printf 'ENV:SHELLCHECK_OPTS:%s\0' "${SHELLCHECK_OPTS:-}" >>"$stream"
 	(shellcheck --version 2>/dev/null || echo "shellcheck:absent") >>"$stream"
 	for f in "${inputs[@]}"; do
 		printf 'INPUT:%s\0' "$f" >>"$stream"
@@ -130,10 +151,17 @@ stamp_is_fresh() {
 # warns on stderr and returns 0, because a missing stamp only costs
 # the next run a full lint - it can never mask a failure.
 stamp_write() {
-	local fp="" probe_rc=0
+	local fp="${1:-}" probe_rc=0
 
-	if ! fp=$(stamp_fingerprint); then
-		return 0
+	# Without an argument, compute the fingerprint now (library
+	# callers, tests). With one - a value the caller captured BEFORE
+	# the lint started - write exactly that, so a file edited while
+	# the lint ran cannot leave a stamp for content the run never
+	# examined (#483 review round 6)
+	if [[ -z "$fp" ]]; then
+		if ! fp=$(stamp_fingerprint); then
+			return 0
+		fi
 	fi
 	mkdir -p .cache
 
