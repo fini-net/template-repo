@@ -22,7 +22,8 @@ shellcheck:
     # lint follows sources with -x, so over-hashing only costs a
     # redundant full lint - the resolved .just/repo-toml.sh and
     # .shellcheckrc, the rc files on the tool's search path outside
-    # the repo (ancestor directories, $HOME), SHELLCHECK_OPTS, and
+    # the repo (ancestor directories, $HOME, XDG config),
+    # SHELLCHECK_OPTS, and
     # the version of the lint tool) to .cache/shellcheck.stamp. When
     # the
     # fingerprint still matches, the inputs are identical to a run

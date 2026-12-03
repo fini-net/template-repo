@@ -69,8 +69,14 @@ stamps exactly that value on success: an edit made while the lint
 runs can no longer leave a stamp for content the run never examined.
 Environment configuration joined the input set the same way: the
 lint honors `SHELLCHECK_OPTS` and rc files found on its search path
-outside the repo (ancestor directories, `$HOME`), so those are
-hashed like any file under version control. The hook's staged
+outside the repo (ancestor directories, `$HOME`, and the XDG config
+`${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc`), so those are
+hashed like any file under version control. The temp file the
+payload is built in is guarded on every side now: `mktemp` failure
+warns and degrades to no caching instead of aborting silently under
+the caller's `set -e`, and a RETURN trap removes the file on every
+function exit - a leak the round-7 silent-hasher guard had
+introduced on its own failure path. The hook's staged
 pathspec gained
 `.shellcheckrc` to mirror the fingerprint inputs. The rounds also
 settled two behavioral caveats in documentation rather than code -
@@ -95,7 +101,7 @@ travels in commits, and a torn write can only produce a stamp that
 fails the next match - the fail-safe direction is always a full run.
 
 **The new `.just/lib/shellcheck_stamp_test.sh` suite pins the whole
-contract (29 cases), and the cleanup contract carries it.** Source
+contract (30 cases), and the cleanup contract carries it.** Source
 assertions hold the wiring in place (recipe skips on fresh and writes
 only on the all-pass path, the hook shim ships executable with its
 pathspec filter, the hook-pathspec and fingerprint input lists are
@@ -114,7 +120,8 @@ fingerprint or force a re-lint), the environment cases
 precomputed-argument `stamp_write` stamps what the lint examined,
 not the post-edit tree), the fail-closed hasher case (a sha256sum
 shim that always fails yields rc 1 and a warning, never an empty
-fingerprint), the `hooks_install` scope guards
+fingerprint - a failing mktemp gets the same treatment), the
+`hooks_install` scope guards
 (clobber refusal, `./.githooks` normalization, global-override note,
 global-only uninstall, a foreign repo-local value left alone by
 uninstall), the fail-closed fingerprint case (an unreadable input

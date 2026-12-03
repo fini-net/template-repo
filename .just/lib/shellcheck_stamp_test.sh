@@ -18,8 +18,10 @@
 #   - library-mode: fingerprint stability, content/file-set
 #     sensitivity, the #483 review cases (sourced lib scripts,
 #     .shellcheckrc, repo-toml.sh presence all bust the fingerprint,
-#     SHELLCHECK_OPTS and out-of-repo rc files are inputs too, an
-#     unreadable input or a silent hasher fails closed with no
+#     SHELLCHECK_OPTS and out-of-repo rc files are inputs too (HOME
+#     and XDG config alike), an
+#     unreadable input, a silent hasher, or a failing mktemp all
+#     fail closed with no
 #     partial hash, and the
 #     precomputed-argument stamp_write stamps what the lint examined),
 #     the write -> fresh -> mutate -> stale lifecycle, and the
@@ -344,6 +346,15 @@ test_fingerprint_covers_environment() {
 	[[ "$fp1" != "$fp2" ]] \
 		|| problems+="fingerprint insensitive to a HOME rc file; "
 
+	# the XDG config rc is honored too (#483 round 8) - override
+	# XDG_CONFIG_HOME so the harness's real one stays out of it
+	mkdir -p "$ws/fakexdg"
+	printf '%s\n' "disable=SC2034" >"$ws/fakexdg/shellcheckrc"
+	fp2=$(export XDG_CONFIG_HOME="$ws/fakexdg"; cd "$ws" && stamp_fingerprint) \
+		|| problems+="XDG-rc fingerprint failed; "
+	[[ "$fp1" != "$fp2" ]] \
+		|| problems+="fingerprint insensitive to an XDG rc file; "
+
 	report_recipe_case "$label" "$problems" "library fingerprint in $ws"
 	rm -rf "$ws"
 }
@@ -416,6 +427,32 @@ SHIM
 	[[ $rc -ne 0 ]] || problems+="fingerprint succeeded with a failing hasher; "
 	grep -q 'hasher produced no output' <<<"$out" \
 		|| problems+="missing: silent-hasher warning; "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# #483 review round 8: even the temp file creation degrades to "no
+# caching" with a warning - a failing mktemp must not abort the
+# function silently under the caller's set -e.
+test_fingerprint_fails_closed_on_mktemp_failure() {
+	local ws="" out="" rc=0 problems=""
+	local label="fingerprint fails closed when mktemp fails (#483 round 8)"
+
+	ws=$(mktemp -d -t stamp_notmp.XXXXXX)
+	mkdir -p "$ws/.just" "$ws/shims"
+	printf '%s\n' "hello:" "    #!/usr/bin/env bash" "    echo hi" >"$ws/justfile"
+
+	cat >"$ws/shims/mktemp" <<'SHIM'
+#!/usr/bin/env bash
+exit 1
+SHIM
+	chmod +x "$ws/shims/mktemp"
+
+	out=$(cd "$ws" && PATH="$ws/shims:$PATH" stamp_fingerprint 2>&1) || rc=$?
+	[[ $rc -ne 0 ]] || problems+="fingerprint succeeded with a failing mktemp; "
+	grep -q 'could not create a temp file' <<<"$out" \
+		|| problems+="missing: mktemp-failure warning; "
 
 	report_recipe_case "$label" "$problems" "$out"
 	rm -rf "$ws"
@@ -1097,6 +1134,7 @@ main() {
 		test_fingerprint_covers_environment
 		test_fingerprint_fails_closed_on_unreadable_input
 		test_fingerprint_fails_closed_on_silent_hasher
+		test_fingerprint_fails_closed_on_mktemp_failure
 		test_stamp_lifecycle
 		test_stamp_write_precomputed
 		test_write_refuses_unignored

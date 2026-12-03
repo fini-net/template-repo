@@ -11,10 +11,13 @@
 # the whole directory means an unsourced script changing only costs a
 # redundant full lint, never a missed one), the resolved
 # .just/repo-toml.sh and .shellcheckrc (explicit absent-tokens when
-# missing, so appearing or vanishing busts the stamp), plus the
-# tool's own version. Identical inputs to a deterministic tool
-# cannot produce new findings, so a skip cannot miss a failure a
-# full run would have caught.
+# missing, so appearing or vanishing busts the stamp), the rc files
+# on the tool's search path outside the repo
+# (ancestor directories, $HOME/.shellcheckrc, and the XDG config
+# ${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc), SHELLCHECK_OPTS,
+# plus the tool's own version. Identical inputs to a deterministic
+# tool cannot produce new findings, so a skip cannot miss a failure
+# a full run would have caught.
 #
 # The pre-commit hook (.githooks/pre-commit, installed by
 # 'just hooks_install') runs the same recipe, so the stamp it leaves
@@ -79,8 +82,12 @@ stamp_fingerprint() {
 		fi
 	done
 	# the tool also reads rc files OUTSIDE the repo: ones found in
-	# ancestor directories on its config search, and $HOME's. An
-	# ancestor or home rc changing what the tool flags is an
+	# ancestor directories on its config search, and $HOME's. This
+	# walk is a conservative superset rather than a faithful mirror -
+	# the tool's search may anchor at the cwd or at the script being
+	# checked (the lint runs temp copies), and hashing the repo's
+	# ancestors covers the plausible cases either way. An ancestor or
+	# home rc changing what the tool flags is an
 	# input change like any other (#483 review round 6). Absolute
 	# paths make these entries machine-local - which is fine, the
 	# stamp never leaves the clone it was written in
@@ -92,6 +99,13 @@ stamp_fingerprint() {
 	if [[ -n "${HOME:-}" && -f "$HOME/.shellcheckrc" ]]; then
 		inputs+=("$HOME/.shellcheckrc")
 	fi
+	# the tool also honors an XDG config file - the rc at
+	# ${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc - same treatment
+	# as the HOME rc (#483 review round 8)
+	local xdg_rc="${XDG_CONFIG_HOME:-${HOME:-}/.config}/shellcheckrc"
+	if [[ -f "$xdg_rc" ]]; then
+		inputs+=("$xdg_rc")
+	fi
 	# empty-array expansion under set -u crashes bash 3.2 (macOS) -
 	# the same trap RELEASE_NOTES v11.6 documents for the if/else
 	# workaround in the release recipe. A repo without a justfile
@@ -101,33 +115,49 @@ stamp_fingerprint() {
 		return 1
 	fi
 
-	# Build the payload with explicit appends into a temp file rather
-	# than feeding a pipe: a pipe swallows a mid-read failure - the
-	# pipeline status is the hash command's, which happily hashes
-	# partial input. Appends keep each write independent, and the cat
-	# guard genuinely aborts the function: a vanished or unreadable
-	# input means no fingerprint, and no fingerprint means a full lint
-	# - the same fail-safe direction as every other uncertain path
-	# here (#483 review round 5).
 	local stream=""
-	stream=$(mktemp)
-	# the tool version is part of the input: an upgrade can introduce
-	# new findings, so it must bust the stamp. So is SHELLCHECK_OPTS -
-	# env-var configuration changes what the tool flags exactly like
-	# an rc file does (#483 review round 6)
-	printf 'ENV:SHELLCHECK_OPTS:%s\0' "${SHELLCHECK_OPTS:-}" >>"$stream"
-	(shellcheck --version 2>/dev/null || echo "shellcheck:absent") >>"$stream"
-	for f in "${inputs[@]}"; do
-		printf 'INPUT:%s\0' "$f" >>"$stream"
-		if [[ "$f" != "__ABSENT__/"* ]]; then
-			if ! cat "$f" >>"$stream"; then
-				rm -f "$stream"
-				echo "shellcheck stamp: could not read $f - result caching disabled for this run" >&2
-				return 1
+	if ! stream=$(mktemp); then
+		echo "shellcheck stamp: could not create a temp file - result caching disabled for this run" >&2
+		return 1
+	fi
+	# a RETURN trap covers every exit from this function - success,
+	# the guards below, an interrupt - so the temp file never
+	# outlives it. A RETURN trap set inside a function unsets
+	# itself when the function returns; no caller trap is touched.
+	# (Process death from an unhandled signal still leaks to the
+	# OS tmp cleaner - the round-7 decline, unchanged.)
+	trap 'rm -f "$stream"' RETURN
+
+	# Build the payload with a single grouped append into a temp file
+	# rather than feeding a pipe: a pipe swallows a mid-read failure -
+	# the pipeline status is the hash command's, which happily hashes
+	# partial input. The group runs in the current shell (an append
+	# redirect, not a subshell), so the cat guard genuinely aborts the
+	# function, and the RETURN trap above owns cleanup - nothing
+	# inside the group names $stream, so there is no same-file
+	# hazard. A vanished or unreadable input means no fingerprint,
+	# and no fingerprint means a full lint - the same fail-safe
+	# direction as every other uncertain path here (#483 review
+	# round 5).
+	{
+		# the tool version is part of the input: an upgrade can
+		# introduce new findings, so it must bust the stamp. So is
+		# SHELLCHECK_OPTS - env-var configuration changes what the
+		# tool flags exactly like an rc file does (#483 round 6)
+		printf 'ENV:SHELLCHECK_OPTS:%s\0' "${SHELLCHECK_OPTS:-}"
+		(shellcheck --version 2>/dev/null || echo "shellcheck:absent")
+		printf '\0'
+		for f in "${inputs[@]}"; do
+			printf 'INPUT:%s\0' "$f"
+			if [[ "$f" != "__ABSENT__/"* ]]; then
+				if ! cat "$f"; then
+					echo "shellcheck stamp: could not read $f - result caching disabled for this run" >&2
+					return 1
+				fi
+				printf '\0'
 			fi
-			printf '\0' >>"$stream"
-		fi
-	done
+		done
+	} >>"$stream"
 
 	# run the hasher alone so its failure is visible - piping it
 	# through awk would mask it (awk exits 0 on empty input, and an
@@ -136,7 +166,6 @@ stamp_fingerprint() {
 	# no fingerprint, which means a full lint (#483 review round 7)
 	local raw="" fp=""
 	raw=$("${hash_cmd[@]}" <"$stream" 2>/dev/null) || raw=""
-	rm -f "$stream"
 	fp=$(awk '{print $1}' <<<"$raw")
 	if [[ -z "$fp" ]]; then
 		echo "shellcheck stamp: hasher produced no output - result caching disabled for this run" >&2
