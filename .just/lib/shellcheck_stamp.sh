@@ -129,8 +129,20 @@ stamp_fingerprint() {
 		fi
 	done
 
-	"${hash_cmd[@]}" <"$stream" | awk '{print $1}'
+	# run the hasher alone so its failure is visible - piping it
+	# through awk would mask it (awk exits 0 on empty input, and an
+	# empty fingerprint on rc 0 could be stamped and later compared
+	# empty-to-empty as "fresh"). No output or a silent hasher means
+	# no fingerprint, which means a full lint (#483 review round 7)
+	local raw="" fp=""
+	raw=$("${hash_cmd[@]}" <"$stream" 2>/dev/null) || raw=""
 	rm -f "$stream"
+	fp=$(awk '{print $1}' <<<"$raw")
+	if [[ -z "$fp" ]]; then
+		echo "shellcheck stamp: hasher produced no output - result caching disabled for this run" >&2
+		return 1
+	fi
+	printf '%s\n' "$fp"
 }
 
 # rc 0 iff .cache/shellcheck.stamp matches the current inputs. Any
@@ -162,6 +174,10 @@ stamp_write() {
 		if ! fp=$(stamp_fingerprint); then
 			return 0
 		fi
+		# an empty fingerprint cannot be "clean" - never stamp it
+		# (stamp_fingerprint refuses to emit one, this is
+		# defense-in-depth for library callers)
+		[[ -n "$fp" ]] || return 0
 	fi
 	mkdir -p .cache
 

@@ -19,7 +19,8 @@
 #     sensitivity, the #483 review cases (sourced lib scripts,
 #     .shellcheckrc, repo-toml.sh presence all bust the fingerprint,
 #     SHELLCHECK_OPTS and out-of-repo rc files are inputs too, an
-#     unreadable input fails closed with no partial hash, and the
+#     unreadable input or a silent hasher fails closed with no
+#     partial hash, and the
 #     precomputed-argument stamp_write stamps what the lint examined),
 #     the write -> fresh -> mutate -> stale lifecycle, and the
 #     refuse-to-write-when-.cache-is-unignored guard (drives the
@@ -205,6 +206,20 @@ test_hook_shim() {
 	grep -q 'exec just shellcheck' "$HOOK_SHIM" \
 		|| problems+="shim does not invoke 'just shellcheck'; "
 
+	# the hook's pathspec and the fingerprint's input list are two
+	# statements of the same contract; nothing structural ties them
+	# together, so pin the shared tokens on both sides - a drift on
+	# either side fails this assertion (#483 review round 7)
+	local tok
+	for tok in justfile '.just' '.shellcheckrc'; do
+		if ! grep -qF -- "$tok" "$HOOK_SHIM"; then
+			problems+="hook pathspec lost '$tok'; "
+		fi
+		if ! grep -qF -- "$tok" "$STAMP_LIB"; then
+			problems+="fingerprint input list lost '$tok'; "
+		fi
+	done
+
 	report_recipe_case "$label" "$problems" "grep on $HOOK_SHIM"
 }
 
@@ -376,6 +391,33 @@ test_stamp_write_precomputed() {
 		|| problems+="no-argument form did not recompute; "
 
 	report_recipe_case "$label" "$problems" "library lifecycle in $ws"
+	rm -rf "$ws"
+}
+
+# #483 review round 7: a failing or silent hasher must not yield an
+# empty fingerprint on rc 0 - that could be stamped and later
+# compared empty-to-empty as "fresh". A sha256sum shim that always
+# fails proves the function returns 1 with a warning instead.
+test_fingerprint_fails_closed_on_silent_hasher() {
+	local ws="" out="" rc=0 problems=""
+	local label="fingerprint fails closed when the hasher fails (#483 round 7)"
+
+	ws=$(mktemp -d -t stamp_silent.XXXXXX)
+	mkdir -p "$ws/.just" "$ws/shims"
+	printf '%s\n' "hello:" "    #!/usr/bin/env bash" "    echo hi" >"$ws/justfile"
+
+	cat >"$ws/shims/sha256sum" <<'SHIM'
+#!/usr/bin/env bash
+exit 1
+SHIM
+	chmod +x "$ws/shims/sha256sum"
+
+	out=$(cd "$ws" && PATH="$ws/shims:$PATH" stamp_fingerprint 2>&1) || rc=$?
+	[[ $rc -ne 0 ]] || problems+="fingerprint succeeded with a failing hasher; "
+	grep -q 'hasher produced no output' <<<"$out" \
+		|| problems+="missing: silent-hasher warning; "
+
+	report_recipe_case "$label" "$problems" "$out"
 	rm -rf "$ws"
 }
 
@@ -1054,6 +1096,7 @@ main() {
 		test_fingerprint_covers_lint_inputs
 		test_fingerprint_covers_environment
 		test_fingerprint_fails_closed_on_unreadable_input
+		test_fingerprint_fails_closed_on_silent_hasher
 		test_stamp_lifecycle
 		test_stamp_write_precomputed
 		test_write_refuses_unignored

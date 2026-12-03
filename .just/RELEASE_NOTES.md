@@ -59,7 +59,11 @@ its directory through `git rev-parse --git-path hooks`, which also
 works in worktrees and submodules where `.git` is a file. The
 fingerprint payload itself is built through a temp file rather than a
 pipe - a mid-read failure cannot produce a partial hash, because no
-fingerprint means a full lint - and the recipe captures the
+fingerprint means a full lint - and a failing or silent hasher is
+refused the same way: it runs alone so its status is visible, and
+empty output never becomes a fingerprint (an empty stamp could
+otherwise be compared empty-to-empty as "fresh"). The recipe
+captures the
 fingerprint once, immediately before the lint starts reading, and
 stamps exactly that value on success: an edit made while the lint
 runs can no longer leave a stamp for content the run never examined.
@@ -91,10 +95,12 @@ travels in commits, and a torn write can only produce a stamp that
 fails the next match - the fail-safe direction is always a full run.
 
 **The new `.just/lib/shellcheck_stamp_test.sh` suite pins the whole
-contract (28 cases), and the cleanup contract carries it.** Source
+contract (29 cases), and the cleanup contract carries it.** Source
 assertions hold the wiring in place (recipe skips on fresh and writes
 only on the all-pass path, the hook shim ships executable with its
-pathspec filter, `CLEANED_FILES` and `clean_template` both list the
+pathspec filter, the hook-pathspec and fingerprint input lists are
+pinned to the same tokens so they cannot drift apart,
+`CLEANED_FILES` and `clean_template` both list the
 new suite), library cases drive the fingerprint and stamp lifecycle in
 scratch repos, recipe cases run the real recipe in sandbox workspaces
 (including the failed-run-never-stamps guarantee and the unignored-
@@ -106,7 +112,9 @@ repo-toml.sh appearing after a stub-path stamp all bust the
 fingerprint or force a re-lint), the environment cases
 (`SHELLCHECK_OPTS` and a HOME rc file are inputs, and the
 precomputed-argument `stamp_write` stamps what the lint examined,
-not the post-edit tree), the `hooks_install` scope guards
+not the post-edit tree), the fail-closed hasher case (a sha256sum
+shim that always fails yields rc 1 and a warning, never an empty
+fingerprint), the `hooks_install` scope guards
 (clobber refusal, `./.githooks` normalization, global-override note,
 global-only uninstall, a foreign repo-local value left alone by
 uninstall), the fail-closed fingerprint case (an unreadable input
