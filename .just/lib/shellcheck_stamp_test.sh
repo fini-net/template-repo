@@ -22,7 +22,9 @@
 #     and XDG config alike), an
 #     unreadable input, a silent hasher, or a failing mktemp all
 #     fail closed with no
-#     partial hash, and the
+#     partial hash, no RETURN trap lingers after any call (bash
+#     traps are shell-global - the pinned lesson of the reverted
+#     round-8 approach), and the
 #     precomputed-argument stamp_write stamps what the lint examined),
 #     the write -> fresh -> mutate -> stale lifecycle, and the
 #     refuse-to-write-when-.cache-is-unignored guard (drives the
@@ -458,6 +460,34 @@ SHIM
 	rm -rf "$ws"
 }
 
+# #483 review round 10: bash traps are shell-global, not
+# function-local. A RETURN trap set inside stamp_fingerprint (the
+# round-8 approach) stayed installed after the function returned and
+# fired again on later source completions, with $stream out of
+# scope - an unbound-variable abort under set -u, waiting for any
+# future 'source' call. The library now cleans up explicitly on
+# every path, so after any call there must be no RETURN trap
+# installed at all, and later function calls and source completions
+# must survive under set -u.
+test_fingerprint_leaves_no_lingering_trap() {
+	local ws="" out="" rc=0 problems=""
+	local label="fingerprint leaves no RETURN trap installed (round-10 fix)"
+
+	ws=$(mktemp -d -t stamp_trap.XXXXXX)
+	mkdir -p "$ws/.just"
+	printf '%s\n' "hello:" "    #!/usr/bin/env bash" "    echo hi" >"$ws/justfile"
+
+	out=$(cd "$ws" && stamp_fingerprint >/dev/null 2>&1; \
+		no_op_fn() { :; }; no_op_fn; \
+		. /dev/null; \
+		trap -p RETURN) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="later function/source call failed under set -u (rc=$rc); "
+	[[ -z "$out" ]] || problems+="a RETURN trap is still installed after the call; "
+
+	report_recipe_case "$label" "$problems" "trap state after stamp_fingerprint in $ws"
+	rm -rf "$ws"
+}
+
 test_stamp_lifecycle() {
 	local ws="" out="" fresh_rc=0 problems=""
 	local label="stamp lifecycle: missing -> write -> fresh -> mutate -> stale -> corrupt -> stale"
@@ -642,6 +672,14 @@ test_recipe_fresh_forces() {
 		|| problems+="fresh run did not announce the stamp bust; "
 	grep -q 'Running shellcheck on bash scripts' <<<"$out" \
 		|| problems+="fresh run did not do a full lint; "
+
+	# the fresh recipe re-stamps on its clean run: the next plain
+	# invocation must skip again (#483 review round 10 suggestion)
+	rc=0
+	out=$(run_in_ws "$ws" just shellcheck 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="post-fresh run exit $rc (want 0); "
+	grep -q 'is fresh) - skipping' <<<"$out" \
+		|| problems+="fresh run did not re-create the stamp; "
 
 	report_recipe_case "$label" "$problems" "$out"
 	rm -rf "$ws"
@@ -1135,6 +1173,7 @@ main() {
 		test_fingerprint_fails_closed_on_unreadable_input
 		test_fingerprint_fails_closed_on_silent_hasher
 		test_fingerprint_fails_closed_on_mktemp_failure
+		test_fingerprint_leaves_no_lingering_trap
 		test_stamp_lifecycle
 		test_stamp_write_precomputed
 		test_write_refuses_unignored

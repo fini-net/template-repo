@@ -124,25 +124,23 @@ stamp_fingerprint() {
 		echo "shellcheck stamp: could not create a temp file - result caching disabled for this run" >&2
 		return 1
 	fi
-	# a RETURN trap covers every exit from this function - success,
-	# the guards below, an interrupt - so the temp file never
-	# outlives it. A RETURN trap set inside a function unsets
-	# itself when the function returns; no caller trap is touched.
-	# (Process death from an unhandled signal still leaks to the
-	# OS tmp cleaner - the round-7 decline, unchanged.)
-	trap 'rm -f "$stream"' RETURN
 
 	# Build the payload with a single grouped append into a temp file
 	# rather than feeding a pipe: a pipe swallows a mid-read failure -
 	# the pipeline status is the hash command's, which happily hashes
 	# partial input. The group runs in the current shell (an append
-	# redirect, not a subshell), so the cat guard genuinely aborts the
-	# function, and the RETURN trap above owns cleanup - nothing
-	# inside the group names $stream, so there is no same-file
-	# hazard. A vanished or unreadable input means no fingerprint,
-	# and no fingerprint means a full lint - the same fail-safe
-	# direction as every other uncertain path here (#483 review
-	# round 5).
+	# redirect, not a subshell), so a read failure is recorded and
+	# handled right after it - the rm deliberately lives OUTSIDE the
+	# redirected group, where naming $stream is safe (inside, it
+	# trips SC2094's same-file heuristic). Cleanup is explicit on
+	# every path, not a trap: a RETURN trap set here stays installed
+	# after the function returns (bash traps are shell-global, and a
+	# lingering one fires on later source completions with $stream
+	# out of scope - the round-10 review caught this, empirically).
+	# A vanished or unreadable input means no fingerprint, and no
+	# fingerprint means a full lint - the same fail-safe direction
+	# as every other uncertain path here (#483 review round 5).
+	local bad_input=""
 	{
 		# the tool version is part of the input: an upgrade can
 		# introduce new findings, so it must bust the stamp. So is
@@ -155,13 +153,18 @@ stamp_fingerprint() {
 			printf 'INPUT:%s\0' "$f"
 			if [[ "$f" != "__ABSENT__/"* ]]; then
 				if ! cat "$f"; then
-					echo "shellcheck stamp: could not read $f - result caching disabled for this run" >&2
-					return 1
+					bad_input="$f"
+					break
 				fi
 				printf '\0'
 			fi
 		done
 	} >>"$stream"
+	if [[ -n "$bad_input" ]]; then
+		rm -f "$stream"
+		echo "shellcheck stamp: could not read $bad_input - result caching disabled for this run" >&2
+		return 1
+	fi
 
 	# run the hasher alone so its failure is visible - piping it
 	# through awk would mask it (awk exits 0 on empty input, and an
@@ -170,6 +173,7 @@ stamp_fingerprint() {
 	# no fingerprint, which means a full lint (#483 review round 7)
 	local raw="" fp=""
 	raw=$("${hash_cmd[@]}" <"$stream" 2>/dev/null) || raw=""
+	rm -f "$stream"
 	fp=$(awk '{print $1}' <<<"$raw")
 	if [[ -z "$fp" ]]; then
 		echo "shellcheck stamp: hasher produced no output - result caching disabled for this run" >&2
