@@ -294,6 +294,28 @@ reclean manifest='':
     # review of #489). A future cleaned directory drifts loudly here:
     # it surfaces as declined, never as a silent skip
     readonly CLEANED_DIR_ALLOWLIST=".just/test"
+    # A symlinked parent makes rm act on the link target, outside this
+    # repo; through-symlink paths are declined. Far-fetched - it needs
+    # a hostile checkout, which can already edit the recipes - but the
+    # check is one loop (Claude review of #489 follow-up). Parents
+    # only: the entry itself may be a symlink (rm removes the link,
+    # never the target, and a dangling link at a cleaned path is
+    # legitimate debris to report and remove)
+    symlinked_parent() {
+        local -a parts=()
+        local i dir=""
+        IFS='/' read -ra parts <<< "$1"
+        for ((i = 0; i < ${#parts[@]} - 1; i += 1)); do
+            if [[ -n "$dir" ]]; then
+                dir+="/"
+            fi
+            dir+="${parts[$i]}"
+            if [[ -L "$dir" ]]; then
+                return 0
+            fi
+        done
+        return 1
+    }
     while IFS= read -r -d '' entry; do
         if ! validate_cleaned_path "$entry"; then
             safe_entry=$(sanitize_for_display "$entry")
@@ -301,7 +323,14 @@ reclean manifest='':
             declined+="$entry"$'\n'
             continue
         fi
-        if [[ -e "$entry" ]]; then
+        # -L covers dangling symlinks, which -e misses (Claude review
+        # of #489): a leftover broken link at a cleaned path is debris
+        if [[ -e "$entry" || -L "$entry" ]]; then
+            if symlinked_parent "$entry"; then
+                echo "  {{RED}}✗{{NORMAL}} $entry - parent directory is a symlink, never touched"
+                declined+="$entry"$'\n'
+                continue
+            fi
             if [[ -d "$entry" && " $CLEANED_DIR_ALLOWLIST " != *" $entry "* ]]; then
                 echo "  {{RED}}✗{{NORMAL}} $entry - directory outside the removal allowlist, never touched"
                 declined+="$entry"$'\n'
@@ -336,7 +365,13 @@ reclean manifest='':
     # single-star .just/* never crosses into .just/lib/
     # The value is anchored on both ends so a line that *un-vendors*
     # the tree (-linguist-vendored, linguist-vendored=false) cannot
-    # read as vendored (Claude review of #489)
+    # read as vendored (Claude review of #489). Still a best-effort
+    # textual match: `linguist-vendored=true` is valid gitattributes
+    # syntax this does not credit (the failure mode is one harmless
+    # duplicate appended line), and a later negating line such as
+    # `.just/lib/** -linguist-vendored` is not detected - if exact
+    # semantics matter, ask git itself (`git check-attr
+    # linguist-vendored .just/lib/common.sh`)
     vendored_ok=false
     single_star=false
     if [[ -f .gitattributes ]]; then
@@ -372,6 +407,8 @@ reclean manifest='':
         echo
         if [[ -n "$declined" ]]; then
             echo "{{YELLOW}}No debris found, but the manifest lists entries outside the audit charter - see above{{NORMAL}}"
+            echo "{{YELLOW}}Declined entries are never touched, so this audit keeps exiting 1 until they are{{NORMAL}}"
+            echo "{{YELLOW}}gone - remove them by hand, or report the manifest entries to the template repo{{NORMAL}}"
             exit 1
         fi
         echo "{{GREEN}}Clean - no template debris found{{NORMAL}}"
@@ -471,6 +508,10 @@ reclean manifest='':
         fi
         echo
         echo "{{YELLOW}}Not everything could be fixed - $unfixed fix(es) failed, $declined_count entry/entries declined (charter or directory allowlist) and left untouched - see above{{NORMAL}}"
+        if [[ "$declined_count" -gt 0 ]]; then
+            echo "{{YELLOW}}Declined entries are never touched, so this audit keeps exiting 1 until they are{{NORMAL}}"
+            echo "{{YELLOW}}gone - remove them by hand, or report the manifest entries to the template repo{{NORMAL}}"
+        fi
         exit 1
     fi
 

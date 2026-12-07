@@ -13,6 +13,9 @@
 #   - _clean_repo_toml must repoint [urls], seed a placeholder topic via
 #     the gh API when GitHub has none, sync real metadata, and tolerate a
 #     failed sync (e.g. a brand-new repo with no GitHub description)
+#   - clean_template must run its whole sub-recipe chain in order and
+#     produce the clean end state (end-to-end smoke test, Claude review
+#     of #489)
 #
 # This mirrors the recipe-mode coverage template_sync_test.sh added for
 # the checksums gates (#354). The recipe modes need just, cue, and jq;
@@ -605,6 +608,76 @@ test_clean_gitattributes_appends() {
 	rm -rf "$ws"
 }
 
+# The full clean_template chain, end to end, in the derived-repo
+# workspace shape: every sub-recipe runs in dependency order
+# (_clean_readme → _clean_support → _clean_repo_toml →
+# _clean_gitattributes → _remove_template_files), so an ordering
+# bug - say removals running before the .repo.toml repoint deletes
+# what a later step needs - fails here, not at fork time (Claude
+# review of #489, end-to-end smoke test).
+test_clean_template_end_to_end() {
+	local ws out rc=0 problems=""
+	local label="clean_template: full chain produces the clean end state"
+
+	ws=$(mktemp -d -t repo_urls_full.XXXXXX)
+	build_clean_workspace "clean_stale_urls.toml" \
+		'git@github.com:other-org/derived-repo.git' "$ws"
+
+	# Seed the pre-cleanup fork shape: stale SUPPORT.md, attributeless
+	# .gitattributes, template debris across every removal category,
+	# and a stray testing.just import line
+	mkdir -p "$ws/.github/workflows" "$ws/.just/test/fixtures" "$ws/docs"
+	cp "$REPO_ROOT/$FIXTURES_DIR/support_stale.md" "$ws/.github/SUPPORT.md"
+	printf '* text=auto\n*.md text\n' >"$ws/.gitattributes"
+	touch "$ws/.just/testing.just" "$ws/.just/CHECKSUMS.json" \
+		"$ws/.just/test/fixtures/sample" "$ws/.github/workflows/pr-body-tests.yml" \
+		"$ws/codecov.yml" "$ws/docs/template-repo-banner.png"
+	printf "import? '.just/testing.just'\n" >>"$ws/justfile"
+
+	out=$(run_recipe "$ws" clean_template \
+		"fixture description" '["fixture-topic"]') || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "Template cleanup completed" <<<"$out" \
+		|| problems+="completion message missing; "
+	# _clean_readme ran and rewrote the README for this repo
+	grep -q "A good starting place" "$ws/README.md" \
+		|| problems+="README not regenerated; "
+	# _clean_support ran
+	if grep -qF "fini-net/template-repo/issues" "$ws/.github/SUPPORT.md"; then
+		problems+="SUPPORT.md not repointed; "
+	fi
+	# _clean_repo_toml ran (and the removals after it did not break the sync)
+	grep -qF 'web_url = "https://github.com/other-org/derived-repo"' "$ws/.repo.toml" \
+		|| problems+=".repo.toml urls not repointed; "
+	grep -qF 'description = "fixture description"' "$ws/.repo.toml" \
+		|| problems+="description not synced; "
+	# _clean_gitattributes ran
+	grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' "$ws/.gitattributes" \
+		|| problems+="vendored line not added; "
+	# _remove_template_files ran: debris gone, cleanup self-removed,
+	# stale import stripped, surviving imports intact
+	[[ ! -e "$ws/.just/testing.just" ]] || problems+=".just/testing.just left behind; "
+	[[ ! -e "$ws/.just/CHECKSUMS.json" ]] || problems+=".just/CHECKSUMS.json left behind; "
+	[[ ! -e "$ws/codecov.yml" ]] || problems+="codecov.yml left behind; "
+	[[ ! -e "$ws/.github/workflows/pr-body-tests.yml" ]] \
+		|| problems+="pr-body-tests.yml left behind; "
+	[[ ! -e "$ws/.just/test" ]] || problems+=".just/test left behind; "
+	[[ ! -e "$ws/.just/clean-template.just" ]] \
+		|| problems+="clean-template.just did not self-remove; "
+	if grep -q "import.*clean-template\.just" "$ws/justfile"; then
+		problems+="clean-template import line not stripped; "
+	fi
+	if grep -q "import.*testing\.just" "$ws/justfile"; then
+		problems+="testing import line not stripped; "
+	fi
+	grep -q "import '.just/cue-verify.just'" "$ws/justfile" \
+		|| problems+="cue-verify import stripped (over-stripping); "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 main() {
 	echo -e "${BLUE}Running repo_urls tests...${NORMAL}"
 	echo
@@ -625,6 +698,7 @@ main() {
 		test_clean_support_repoints
 		test_clean_support_skips_missing
 		test_clean_gitattributes_appends
+		test_clean_template_end_to_end
 	else
 		echo -e "${YELLOW}Skipping recipe-mode tests (need just, cue, and jq on PATH)${NORMAL}"
 		((skipped += 1))

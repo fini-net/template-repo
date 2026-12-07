@@ -15,12 +15,15 @@
 # alone on n; a single-star .just/* vendored line is flagged as
 # insufficient and upgraded; negated vendored lines
 # (-linguist-vendored, linguist-vendored=false) do not read as
-# vendored; manifest entries outside the clean_template removal
-# charter and directories outside the rm -rf allowlist are reported
-# but never touched; a .repo.toml comment merely mentioning the
-# template does not trigger the refusal; a template-shaped .repo.toml
-# gets the informational refusal; a missing manifest path errors; a
-# missing SUPPORT.md is skipped without failing the audit.
+# vendored; a dangling symlink at a cleaned path is reported and
+# removed without following the link; an entry resolving through a
+# symlinked parent directory is declined; manifest entries outside
+# the clean_template removal charter and directories outside the
+# rm -rf allowlist are reported but never touched; a .repo.toml
+# comment merely mentioning the template does not trigger the
+# refusal; a template-shaped .repo.toml gets the informational
+# refusal; a missing manifest path errors; a missing SUPPORT.md is
+# skipped without failing the audit.
 #
 # This mirrors the recipe-mode coverage template_sync_test.sh added
 # for the checksums gates (#354) and repo_urls_test.sh's recipe mode
@@ -519,6 +522,65 @@ test_comment_mentioning_template_proceeds() {
 	rm -rf "$ws"
 }
 
+# A dangling symlink at a cleaned path is debris - [[ -e ]] misses it,
+# so the audit's -L arm must catch it and rm -f must remove the link
+# itself without following it (Claude review of #489).
+test_dangling_symlink_removed() {
+	local ws out rc=0 problems=""
+	local label="dangling symlink at a cleaned path: reported and removed"
+
+	ws=$(mktemp -d -t reclean_dangling.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean
+	ln -s /nonexistent-target-elsewhere "$ws/.just/testing.just"
+
+	out=$(run_reclean "$ws" "y") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	[[ ! -L "$ws/.just/testing.just" ]] \
+		|| problems+="dangling symlink left behind; "
+	[[ ! -e "$ws/.just/testing.just" ]] \
+		|| problems+="link removal followed the target; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# A symlinked parent makes rm act outside the repo: an entry that
+# resolves through a symlinked directory is declined and never touched
+# (Claude review of #489).
+test_symlinked_parent_declined() {
+	local ws out rc=0 problems=""
+	local label="entry under a symlinked parent: declined, never touched"
+
+	ws=$(mktemp -d -t reclean_symparent.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean
+	# docs -> scratch target; the manifest entry resolves through it
+	mkdir -p "$ws/scratch-dir"
+	ln -s scratch-dir "$ws/docs"
+	printf 'fixture\n' >"$ws/scratch-dir/innocent.png"
+	cat >"$ws/manifest.json" <<'EOF'
+{
+	"schema_version": "1.0",
+	"cleaned_files": [
+		"docs/innocent.png"
+	]
+}
+EOF
+
+	out=$(run_reclean "$ws" "y") || rc=$?
+
+	[[ $rc -eq 1 ]] || problems+="exit code $rc (want 1); "
+	grep -q "parent directory is a symlink" <<<"$out" \
+		|| problems+="symlink-parent message missing; "
+	[[ -e "$ws/scratch-dir/innocent.png" ]] \
+		|| problems+="file behind the symlink was removed; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 # In template-repo the removal set is the product, so a
 # template-shaped .repo.toml gets the informational refusal.
 test_template_repo_refused() {
@@ -597,6 +659,8 @@ main() {
 		test_negated_vendored_lines_flagged
 		test_directory_outside_allowlist_untouched
 		test_comment_mentioning_template_proceeds
+		test_dangling_symlink_removed
+		test_symlinked_parent_declined
 		test_charter_refusal
 		test_template_repo_refused
 		test_missing_manifest_errors

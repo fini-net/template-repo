@@ -99,6 +99,25 @@ absent) instead of a bare substring grep, which used to refuse any
 fork that mentioned the template in a comment and silently skip the
 audit.
 
+**The follow-up review round added symlink armor and a full-chain
+smoke test.** Audit 1's existence check gained a `-L` arm: a dangling
+symlink at a cleaned path is debris `[[ -e ]]` cannot see, and `rm -f`
+removes the link itself without following it — a leftover broken link
+is now reported and fixed like any other. Through-symlink paths are
+declined: `symlinked_parent` walks each entry's parent components and
+refuses to act through a symlinked directory, because rm on such a
+path acts on the link target outside the repo (far-fetched — it needs
+a hostile checkout, which can already edit the recipes — but the
+check is one loop). The vendored check carries a best-effort note
+(`linguist-vendored=true` is valid gitattributes syntax it does not
+credit; `git check-attr` is the oracle when exactness matters), and
+both declined exits now say outright that declined entries keep the
+audit at exit 1 until they are gone by hand or reported upstream.
+`repo_urls_test` grew the end-to-end `clean_template` smoke test
+Claude asked for: the whole chain runs in a shimmed derived-repo
+workspace, so an ordering bug — removals before the repoints, the
+attribute step after the self-removal — fails CI, not a fork.
+
 ### v11.8 - SC2337: `grep -q` no longer fed by pipes (2026-12-07)
 
 **Shellcheck 0.12.0 added
