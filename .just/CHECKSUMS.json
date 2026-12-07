@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-07T21:55:25Z",
+  "generated_at": "2026-12-07T21:59:02Z",
   "template_repo": "https://github.com/fini-net/template-repo",
   "files": {
     ".just/claude.just": {"versions": [
@@ -46,11 +46,19 @@
 ]},
     ".just/clean-template.just": {"versions": [
         {
+          "checksum": "4d9b0dbfbe3025d227f40f7c3923922db4a148744d1792b8a6f5324dd93b697d",
+          "commit": "586adb87bb792b560d8fb932e8b7f5e129650ac6",
+          "date": "2026-12-07T13:59:01-08:00",
+          "version": "v11.9",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "d36a42b89c37128ddce38f22f01fedf5af42a7ed6ec2adfc4a761da90cb3c50f",
           "commit": "927ca1092fe3ff994c08319cafe062f6e34ee675",
           "date": "2026-12-07T13:55:24-08:00",
           "version": "v11.9",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1415,11 +1423,19 @@
 ]},
     ".just/template-sync.just": {"versions": [
         {
+          "checksum": "e2762c9662d7ce64ba32f76af4ba5c49102a57ea655dd875d297fc2915990631",
+          "commit": "586adb87bb792b560d8fb932e8b7f5e129650ac6",
+          "date": "2026-12-07T13:59:01-08:00",
+          "version": "v11.9",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "5960386e751e3be613133ea43838b710e82574ffc9f25c74371123bd22a9d377",
           "commit": "927ca1092fe3ff994c08319cafe062f6e34ee675",
           "date": "2026-12-07T13:55:24-08:00",
           "version": "v11.9",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -2091,11 +2107,19 @@
 ]},
     ".just/lib/repo_urls_test.sh": {"versions": [
         {
+          "checksum": "652d53c28c20944ef5e5abdd6ddecca865aa7e67db1eb78b6ea4ad7050421960",
+          "commit": "586adb87bb792b560d8fb932e8b7f5e129650ac6",
+          "date": "2026-12-07T13:59:01-08:00",
+          "version": "v11.9",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "e36159c48cd5703bee0f01b881c7dbe5a660d26f6a9d5c415eabb72bc4c89560",
           "commit": "927ca1092fe3ff994c08319cafe062f6e34ee675",
           "date": "2026-12-07T13:55:24-08:00",
           "version": "v11.9",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -2124,11 +2148,19 @@
 ]},
     ".just/lib/repo_urls.sh": {"versions": [
         {
+          "checksum": "2c34869c8188f0da197fe7ae4898c4c14997536f7011b2a334725e3e7bb329fc",
+          "commit": "586adb87bb792b560d8fb932e8b7f5e129650ac6",
+          "date": "2026-12-07T13:59:01-08:00",
+          "version": "v11.9",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "3b9fdcd124e67e5f264c0d5090c69a8a840e2a850366b94fc84215cb22859db5",
           "commit": "200714d51d20c13aa59a573c01e6e6db16029364",
           "date": "2026-12-07T12:07:46-08:00",
           "version": "v11.9",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
