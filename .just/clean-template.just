@@ -48,8 +48,6 @@ _clean_readme: _on_a_branch
     - [Security Policy](.github/SECURITY.md)
     END_OF_HEREDOC
 
-    # Remove template-specific files
-
 # repoint .github/SUPPORT.md's issue-tracker URLs at this repo (from
 # the git origin remote). The template's SUPPORT.md hardcodes its own
 # tracker in absolute URLs (GitHub cannot resolve repo-relative links
@@ -176,7 +174,11 @@ _clean_gitattributes: _on_a_branch
     #!/usr/bin/env bash
     set -euo pipefail # strict mode without tracing
 
-    if grep -qE '^[[:space:]]*\.just/\*\*[[:space:]].*linguist-vendored' .gitattributes 2>/dev/null; then
+    # The value is anchored on both ends ([[:space:]]+ before,
+    # [[:space:]] or EOL after) so a line that *un-vendors* the tree -
+    # `.just/** -linguist-vendored` or `linguist-vendored=false` -
+    # cannot read as vendored (Claude review of #489)
+    if grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' .gitattributes 2>/dev/null; then
         echo ".just/** already marked linguist-vendored in .gitattributes"
     else
         echo "{{BLUE}}Marking .just/** as linguist-vendored in .gitattributes...{{NORMAL}}"

@@ -44,10 +44,16 @@ validate_filepath() {
 # .github/, docs/ - plus the root codecov.yml. Anything else is
 # reported by reclean and never touched, so a drifted or hostile
 # manifest cannot turn the audit into a file-shredder for arbitrary
-# repo paths. Worked examples (same style as #382):
+# repo paths. Directory-shaped entries are bounded twice: a trailing
+# slash or empty path segment names a subtree, not a file, and is
+# rejected here; a directory path that survives this check still has
+# to be on reclean's explicit directory allowlist before rm -rf ever
+# runs (see template-sync.just). Worked examples (same style as #382):
 #   validate_cleaned_path ".just/CHECKSUMS.json"     -> accept
 #   validate_cleaned_path ".github/workflows/x.yml"  -> accept
 #   validate_cleaned_path "codecov.yml"              -> accept
+#   validate_cleaned_path ".github/"                  -> reject (trailing slash: a subtree)
+#   validate_cleaned_path ".just//x"                 -> reject (empty path segment)
 #   validate_cleaned_path "README.md"                 -> reject (root file outside the charter)
 #   validate_cleaned_path ".just/../evil.sh"          -> reject (traversal)
 #   validate_cleaned_path "/etc/hosts"                -> reject (absolute path)
@@ -57,6 +63,10 @@ validate_cleaned_path() {
 	# A leading / escapes the repo root once it reaches rm - a bare
 	# tilde stays literal in both [[ -e ]] and rm, so it is harmless
 	[[ "$filepath" != /* ]] || return 1
+	# Reject trailing slashes and empty path segments: both name a
+	# subtree rather than a file, and rm -rf would take the whole
+	# directory (Claude review of #489)
+	[[ "$filepath" != */ && "$filepath" != *//* ]] || return 1
 	# Reject backslashes, embedded quotes, and control characters
 	# (control chars in a manifest entry could spoof extra output
 	# lines; quotes and backslash also break jq interpolation)

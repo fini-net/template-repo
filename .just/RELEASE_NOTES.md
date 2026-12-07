@@ -80,6 +80,25 @@ for: every exit-0 case in the suite failed while the exit-1 cases
 that failure mode; the fix comment in the recipe explains why it is
 if-shaped, because the `&&` form looks innocent and is not.
 
+**The Claude review of #489 tightened three guards.**
+`validate_cleaned_path` now also rejects trailing slashes and empty
+path segments — both name a subtree, not a file, and `rm -rf` would
+have taken the whole directory — and directory entries that survive
+it must sit on reclean's explicit directory allowlist (the directory
+entries of the current removal set: `.just/test` and nothing else)
+before `rm -rf` ever runs, so a drifted or hostile manifest listing
+`.just/lib` or a bare `.github/` is declined and reported instead of
+turning one y/N into a tree wipe; directory findings say so in the
+prompt listing ("will rm -rf"). The vendored-attribute checks in both
+reclean and `_clean_gitattributes` anchor the value on both ends, so
+a line that *un-vendors* the tree — `.just/** -linguist-vendored`,
+`linguist-vendored=false` — can no longer read as vendored. And the
+derived-repo refusal matches the `.repo.toml` `[urls]` values (via
+`repo_toml_org_repo`, with the origin remote as fallback when cue is
+absent) instead of a bare substring grep, which used to refuse any
+fork that mentioned the template in a comment and silently skip the
+audit.
+
 ### v11.8 - SC2337: `grep -q` no longer fed by pipes (2026-12-07)
 
 **Shellcheck 0.12.0 added

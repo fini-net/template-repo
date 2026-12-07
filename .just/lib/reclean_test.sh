@@ -13,11 +13,14 @@
 # (leftover cleaned files, stale justfile imports, missing vendored
 # attribute, stale SUPPORT.md links) is found, fixed on y and left
 # alone on n; a single-star .just/* vendored line is flagged as
-# insufficient and upgraded; manifest entries outside the
-# clean_template removal charter are reported but never touched; a
-# template-repo-shaped .repo.toml gets the informational refusal; a
-# missing manifest path errors; a missing SUPPORT.md is skipped
-# without failing the audit.
+# insufficient and upgraded; negated vendored lines
+# (-linguist-vendored, linguist-vendored=false) do not read as
+# vendored; manifest entries outside the clean_template removal
+# charter and directories outside the rm -rf allowlist are reported
+# but never touched; a .repo.toml comment merely mentioning the
+# template does not trigger the refusal; a template-shaped .repo.toml
+# gets the informational refusal; a missing manifest path errors; a
+# missing SUPPORT.md is skipped without failing the audit.
 #
 # This mirrors the recipe-mode coverage template_sync_test.sh added
 # for the checksums gates (#354) and repo_urls_test.sh's recipe mode
@@ -97,6 +100,9 @@ test_validate_cleaned_path() {
 	expect_charter "$f: parent traversal" "../evil.sh" REJECT
 	expect_charter "$f: embedded traversal" ".just/../evil.sh" REJECT
 	expect_charter "$f: absolute path" "/etc/hosts" REJECT
+	expect_charter "$f: trailing slash names a subtree" ".github/" REJECT
+	expect_charter "$f: trailing slash on a file path" ".just/test/" REJECT
+	expect_charter "$f: empty path segment" ".just//x.sh" REJECT
 	expect_charter "$f: backslash" 'src/a\b.sh' REJECT
 	expect_charter "$f: empty string" "" REJECT
 	expect_charter "$f: control char" $'.just/a\nb.sh' REJECT
@@ -128,6 +134,20 @@ write_manifest() {
 		"README.md",
 		"../outside-repo.sh",
 		"/etc/hosts"
+	]
+}
+EOF
+	elif [[ "$kind" == "hostile_dirs" ]]; then
+		cat >"$manifest" <<'EOF'
+{
+	"schema_version": "1.0",
+	"generated_at": "2026-12-07T00:00:00Z",
+	"template_repo": "https://github.com/fini-net/template-repo",
+	"files": {},
+	"cleaned_files": [
+		".just/CHECKSUMS.json",
+		".just/lib",
+		".github/"
 	]
 }
 EOF
@@ -204,6 +224,11 @@ EOF
 		;;
 	single-star)
 		printf '* text=auto\n.just/* linguist-vendored\n' >"$ws/.gitattributes"
+		;;
+	negated)
+		# Lines that un-set or refuse the attribute must not read as
+		# vendored (Claude review of #489, finding 2)
+		printf '* text=auto\n.just/** -linguist-vendored\n.just/** linguist-vendored=false\n' >"$ws/.gitattributes"
 		;;
 	esac
 
@@ -408,6 +433,92 @@ test_charter_refusal() {
 	rm -rf "$ws"
 }
 
+# Negated vendored lines (-linguist-vendored, linguist-vendored=false)
+# must not read as vendored - the anchored pattern flags them, and
+# the fix appends the real line (Claude review of #489, finding 2).
+test_negated_vendored_lines_flagged() {
+	local ws out rc=0 problems=""
+	local label="negated vendored lines flagged and supplemented"
+
+	ws=$(mktemp -d -t reclean_negate.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		negated repointed clean
+
+	out=$(run_reclean "$ws" "y") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "not marked linguist-vendored" <<<"$out" \
+		|| problems+="missing-attribute finding missing; "
+	if grep -q "already marked linguist-vendored" <<<"$out"; then
+		problems+="negated lines read as vendored; "
+	fi
+	grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' "$ws/.gitattributes" \
+		|| problems+=".just/** line not appended; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# Directory entries from a hostile or drifted manifest: a directory
+# outside the explicit allowlist (.just/lib would take the sync
+# machinery with it) and a trailing-slash subtree (.github/) are
+# declined and never touched, while in-charter file debris still gets
+# fixed (Claude review of #489, finding 1).
+test_directory_outside_allowlist_untouched() {
+	local ws out rc=0 problems=""
+	local label="out-of-allowlist directories reported, never rm -rf'd"
+
+	ws=$(mktemp -d -t reclean_dirs.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean hostile_dirs
+	touch "$ws/.just/CHECKSUMS.json"
+
+	out=$(run_reclean "$ws" "y") || rc=$?
+
+	[[ $rc -eq 1 ]] || problems+="exit code $rc (want 1); "
+	grep -q "directory outside the removal allowlist" <<<"$out" \
+		|| problems+="allowlist message missing; "
+	grep -q "outside the clean_template removal charter" <<<"$out" \
+		|| problems+="trailing-slash entry not charter-declined; "
+	[[ -e "$ws/.just/lib/common.sh" ]] \
+		|| problems+=".just/lib was rm -rf'd despite the allowlist; "
+	[[ -e "$ws/.github/SUPPORT.md" ]] \
+		|| problems+=".github tree was removed via trailing-slash entry; "
+	[[ ! -e "$ws/.just/CHECKSUMS.json" ]] \
+		|| problems+="in-charter file debris was NOT removed; "
+	grep -q "entry/entries declined" <<<"$out" \
+		|| problems+="declined-count summary missing; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# A derived repo whose .repo.toml merely mentions the template in a
+# comment must not be refused as template-repo - the guard matches the
+# [urls] values (or the origin remote), not prose (Claude review of
+# #489, finding 3).
+test_comment_mentioning_template_proceeds() {
+	local ws out rc=0 problems=""
+	local label=".repo.toml comment mentioning the template: audit proceeds"
+
+	ws=$(mktemp -d -t reclean_comment.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean
+	printf '# forked from fini-net/template-repo - keep that link in the docs\n' >>"$ws/.repo.toml"
+
+	out=$(run_reclean "$ws" "") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	if grep -q "reclean is only for derived repos" <<<"$out"; then
+		problems+="prose mention refused the audit; "
+	fi
+	grep -q "Clean - no template debris found" <<<"$out" \
+		|| problems+="audit did not run to a clean result; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 # In template-repo the removal set is the product, so a
 # template-shaped .repo.toml gets the informational refusal.
 test_template_repo_refused() {
@@ -483,6 +594,9 @@ main() {
 		test_fix_on_yes
 		test_refusal_on_no
 		test_single_star_upgraded
+		test_negated_vendored_lines_flagged
+		test_directory_outside_allowlist_untouched
+		test_comment_mentioning_template_proceeds
 		test_charter_refusal
 		test_template_repo_refused
 		test_missing_manifest_errors

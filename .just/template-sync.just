@@ -218,19 +218,26 @@ reclean manifest='':
     #!/usr/bin/env bash
     set -euo pipefail
 
-    # Only meaningful in derived repos: in template-repo the
-    # clean_template removal set is the product (informational exit,
-    # same shape as template_sync_test, #346)
-    if grep -q "fini-net/template-repo" .repo.toml 2>/dev/null; then
-        echo "{{YELLOW}}reclean is only for derived repos{{NORMAL}}"
-        echo "In template-repo the clean_template removal set is the product."
-        exit 0
-    fi
-
     # shellcheck source=.just/lib/common.sh
     source .just/lib/common.sh
     # shellcheck source=.just/lib/repo_urls.sh
     source .just/lib/repo_urls.sh
+
+    # Only meaningful in derived repos: in template-repo the
+    # clean_template removal set is the product (informational exit,
+    # same shape as template_sync_test, #346). The refusal matches the
+    # [urls] values (parsed by repo_toml_org_repo) rather than the old
+    # bare-substring grep, which also refused any fork that mentioned
+    # the template in a .repo.toml comment and silently skipped the
+    # audit (Claude review of #489). The origin remote is the fallback
+    # when cue cannot parse .repo.toml, so a cue-less template-repo
+    # checkout is still refused
+    if [[ "$(repo_toml_org_repo 2>/dev/null || echo '')" == "fini-net template-repo" ]] \
+        || [[ "$(origin_org_repo 2>/dev/null || echo '')" == "fini-net template-repo" ]]; then
+        echo "{{YELLOW}}reclean is only for derived repos{{NORMAL}}"
+        echo "In template-repo the clean_template removal set is the product."
+        exit 0
+    fi
 
     MANIFEST_FILE=""
     # shellcheck disable=SC2329  # cleanup is invoked via trap
@@ -277,6 +284,16 @@ reclean manifest='':
     # charter are reported, never touched
     leftover_files=""
     declined=""
+    # rm -rf on a remote-manifest path is the highest-stakes action
+    # reclean takes, so a directory entry may only be removed when it
+    # is on this explicit allowlist - the directory entries of the
+    # CURRENT clean_template removal set (CLEANED_FILES has exactly
+    # one, .just/test). Anything else directory-shaped - .just/lib,
+    # a bare .github - is reported and never touched, so a drifted or
+    # hostile manifest cannot turn one y/N into a tree wipe (Claude
+    # review of #489). A future cleaned directory drifts loudly here:
+    # it surfaces as declined, never as a silent skip
+    readonly CLEANED_DIR_ALLOWLIST=".just/test"
     while IFS= read -r -d '' entry; do
         if ! validate_cleaned_path "$entry"; then
             safe_entry=$(sanitize_for_display "$entry")
@@ -285,7 +302,16 @@ reclean manifest='':
             continue
         fi
         if [[ -e "$entry" ]]; then
-            echo "  {{YELLOW}}⚠{{NORMAL}} $entry - template file clean_template should have removed"
+            if [[ -d "$entry" && " $CLEANED_DIR_ALLOWLIST " != *" $entry "* ]]; then
+                echo "  {{RED}}✗{{NORMAL}} $entry - directory outside the removal allowlist, never touched"
+                declined+="$entry"$'\n'
+                continue
+            fi
+            if [[ -d "$entry" ]]; then
+                echo "  {{YELLOW}}⚠{{NORMAL}} $entry - template directory clean_template should have removed (will rm -rf)"
+            else
+                echo "  {{YELLOW}}⚠{{NORMAL}} $entry - template file clean_template should have removed"
+            fi
             leftover_files+="$entry"$'\n'
             ((findings += 1))
         fi
@@ -308,12 +334,15 @@ reclean manifest='':
     # --- Audit 3: .just/** linguist-vendored in .gitattributes ---
     # The ** glob is required: fnmatch FNM_PATHNAME semantics mean a
     # single-star .just/* never crosses into .just/lib/
+    # The value is anchored on both ends so a line that *un-vendors*
+    # the tree (-linguist-vendored, linguist-vendored=false) cannot
+    # read as vendored (Claude review of #489)
     vendored_ok=false
     single_star=false
     if [[ -f .gitattributes ]]; then
-        if grep -qE '^[[:space:]]*\.just/\*\*[[:space:]].*linguist-vendored' .gitattributes; then
+        if grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' .gitattributes; then
             vendored_ok=true
-        elif grep -qE '^[[:space:]]*\.just/\*[[:space:]].*linguist-vendored' .gitattributes; then
+        elif grep -qE '^[[:space:]]*\.just/\*[[:space:]]+linguist-vendored([[:space:]]|$)' .gitattributes; then
             single_star=true
         fi
     fi
@@ -394,6 +423,10 @@ reclean manifest='':
     fi
 
     if [[ -n "$leftover_imports" ]]; then
+        # Same deletion patterns _remove_template_files uses - the sed
+        # also drops comment lines that merely mention these imports,
+        # which is consistent with the fork-time recipe's behavior
+        # (Claude review of #489, informational)
         sed -i.tmp -e '/import.*testing\.just/d' -e '/import.*clean-template\.just/d' justfile
         rm -f justfile.tmp
         echo "  {{GREEN}}✓{{NORMAL}} stripped stale template imports from justfile"
@@ -430,8 +463,14 @@ reclean manifest='':
     fi
 
     if [[ "$unfixed" -gt 0 || -n "$declined" ]]; then
+        declined_count=0
+        if [[ -n "$declined" ]]; then
+            # grep -c prints 0 and exits 1 when nothing matches; || true
+            # keeps an empty-lines-only edge from tripping set -e here
+            declined_count=$(printf '%s\n' "$declined" | grep -c . || true)
+        fi
         echo
-        echo "{{YELLOW}}Not everything could be fixed - see above (charter-declined entries are never touched){{NORMAL}}"
+        echo "{{YELLOW}}Not everything could be fixed - $unfixed fix(es) failed, $declined_count entry/entries declined (charter or directory allowlist) and left untouched - see above{{NORMAL}}"
         exit 1
     fi
 
