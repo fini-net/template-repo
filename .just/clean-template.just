@@ -78,8 +78,10 @@ _clean_support: _on_a_branch
         repoint_support_md .github/SUPPORT.md "$GITHUB_ORG" "$GITHUB_REPO" > .github/SUPPORT.md.tmp
         # A surviving template URL means the rewrite did not take at
         # all - refuse to ship a support file that misdirects users
-        # (same verify-then-fail shape as _clean_repo_toml)
-        if grep -qF "fini-net/template-repo/issues" .github/SUPPORT.md.tmp; then
+        # (same verify-then-fail shape as _clean_repo_toml). Anchored
+        # on the exact prefix the sed rewrites, so check and rewrite
+        # agree and a rewrite that could not take fails loudly
+        if grep -qF "https://github.com/fini-net/template-repo/issues" .github/SUPPORT.md.tmp; then
             rm -f .github/SUPPORT.md.tmp
             echo "{{RED}}Error: failed to repoint issue URLs in .github/SUPPORT.md{{NORMAL}}"
             exit 1

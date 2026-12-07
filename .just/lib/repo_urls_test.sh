@@ -14,8 +14,7 @@
 #     the gh API when GitHub has none, sync real metadata, and tolerate a
 #     failed sync (e.g. a brand-new repo with no GitHub description)
 #   - clean_template must run its whole sub-recipe chain in order and
-#     produce the clean end state (end-to-end smoke test, Claude review
-#     of #489)
+#     produce the clean end state (end-to-end smoke test)
 #
 # This mirrors the recipe-mode coverage template_sync_test.sh added for
 # the checksums gates (#354). The recipe modes need just, cue, and jq;

@@ -502,8 +502,7 @@ test_directory_outside_allowlist_untouched() {
 
 # A derived repo whose .repo.toml merely mentions the template in a
 # comment must not be refused as template-repo - the guard matches the
-# [urls] values (or the origin remote), not prose (Claude review of
-# #489, finding 3).
+# [urls] values (or the origin remote), not prose.
 test_comment_mentioning_template_proceeds() {
 	local ws out rc=0 problems=""
 	local label=".repo.toml comment mentioning the template: audit proceeds"

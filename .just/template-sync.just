@@ -226,12 +226,11 @@ reclean manifest='':
     # Only meaningful in derived repos: in template-repo the
     # clean_template removal set is the product (informational exit,
     # same shape as template_sync_test, #346). The refusal matches the
-    # [urls] values (parsed by repo_toml_org_repo) rather than the old
-    # bare-substring grep, which also refused any fork that mentioned
-    # the template in a .repo.toml comment and silently skipped the
-    # audit and skip it. The origin remote is the fallback
-    # when cue cannot parse .repo.toml, so a cue-less template-repo
-    # checkout is still refused
+    # [urls] values (parsed by repo_toml_org_repo) rather than a bare
+    # substring grep, which also refused any fork that mentioned the
+    # template in a .repo.toml comment and silently skipped its audit.
+    # The origin remote is the fallback when cue cannot parse
+    # .repo.toml, so a cue-less template-repo checkout is still refused
     if [[ "$(repo_toml_org_repo 2>/dev/null || echo '')" == "fini-net template-repo" ]] \
         || [[ "$(origin_org_repo 2>/dev/null || echo '')" == "fini-net template-repo" ]]; then
         echo "{{YELLOW}}reclean is only for derived repos{{NORMAL}}"
@@ -304,7 +303,16 @@ reclean manifest='':
     # hostile manifest cannot turn one y/N into a tree wipe (Claude
     # review of #489). A future cleaned directory drifts loudly here:
     # it surfaces as declined, never as a silent skip
-    readonly CLEANED_DIR_ALLOWLIST=".just/test"
+    readonly CLEANED_DIR_ALLOWLIST=(.just/test)
+    # Exact-match membership, not a substring test, so the match stays
+    # correct however the allowlist grows
+    in_dir_allowlist() {
+        local allowed
+        for allowed in "${CLEANED_DIR_ALLOWLIST[@]}"; do
+            [[ "$1" == "$allowed" ]] && return 0
+        done
+        return 1
+    }
     # A symlinked parent makes rm act on the link target, outside this
     # repo; through-symlink paths are declined. Far-fetched - it needs
     # a hostile checkout, which can already edit the recipes - but the
@@ -334,15 +342,15 @@ reclean manifest='':
             declined+="$entry"$'\n'
             continue
         fi
-        # -L covers dangling symlinks, which -e misses (Claude review
-        # of #489): a leftover broken link at a cleaned path is debris
+        # -L covers dangling symlinks, which -e misses: a leftover
+        # broken link at a cleaned path is debris
         if [[ -e "$entry" || -L "$entry" ]]; then
             if symlinked_parent "$entry"; then
                 echo "  {{RED}}✗{{NORMAL}} $entry - parent directory is a symlink, never touched"
                 declined+="$entry"$'\n'
                 continue
             fi
-            if [[ -d "$entry" && " $CLEANED_DIR_ALLOWLIST " != *" $entry "* ]]; then
+            if [[ -d "$entry" ]] && ! in_dir_allowlist "$entry"; then
                 echo "  {{RED}}✗{{NORMAL}} $entry - directory outside the removal allowlist, never touched"
                 declined+="$entry"$'\n'
                 continue
@@ -457,7 +465,7 @@ reclean manifest='':
             # replaced by a symlink or a directory. A path that no
             # longer matches what the audit saw is never touched
             if symlinked_parent "$entry" \
-                || { [[ -d "$entry" ]] && [[ " $CLEANED_DIR_ALLOWLIST " != *" $entry "* ]]; }; then
+                || { [[ -d "$entry" ]] && ! in_dir_allowlist "$entry"; }; then
                 echo "  {{RED}}✗{{NORMAL}} $entry changed since the audit - never touched"
                 ((unfixed += 1))
                 continue
@@ -506,7 +514,10 @@ reclean manifest='':
         if GITHUB_ORG_REPO=$(origin_org_repo); then
             read -r GITHUB_ORG GITHUB_REPO <<<"$GITHUB_ORG_REPO"
             repoint_support_md .github/SUPPORT.md "$GITHUB_ORG" "$GITHUB_REPO" > .github/SUPPORT.md.tmp
-            if grep -qF "fini-net/template-repo/issues" .github/SUPPORT.md.tmp; then
+            # Same anchoring as _clean_support's verify: exactly what
+            # the rewrite could have fixed, so a rewrite that could
+            # not take is reported as unfixed instead of credited
+            if grep -qF "https://github.com/fini-net/template-repo/issues" .github/SUPPORT.md.tmp; then
                 rm -f .github/SUPPORT.md.tmp
                 echo "  {{RED}}✗{{NORMAL}} could not repoint .github/SUPPORT.md"
                 ((unfixed += 1))
