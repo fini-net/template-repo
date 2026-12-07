@@ -78,7 +78,7 @@ else
 	MISSING+=("cue")
 fi
 
-if command -v gh &>/dev/null && gh extension list 2>/dev/null | grep -q 'gh-observer'; then
+if command -v gh &>/dev/null && grep -q 'gh-observer' <<< "$(gh extension list 2>/dev/null)"; then
 	INSTALLED+=("gh-observer")
 else
 	MISSING+=("gh-observer")

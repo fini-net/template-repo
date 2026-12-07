@@ -4,6 +4,44 @@ This file tracks the evolution of the Git/GitHub workflow automation module.
 
 ## December 2026
 
+### v11.8 - SC2337: `grep -q` no longer fed by pipes (2026-12-07)
+
+**Shellcheck 0.12.0 added
+[SC2337](https://www.shellcheck.net/wiki/SC2337): under pipefail, the
+exit code of `grep -q` fed by a pipe is subject to a race - grep exits
+on the first match, the upstream writer can catch SIGPIPE, and the
+pipeline reports failure even though grep matched.** Nothing in the
+recipes changed; the linter just got smarter. The race is mostly
+theoretical for `echo "$var"`-sized inputs, but the `asciinema rec
+--help` probes produce enough output that a hit could plausibly have
+flipped `--return` detection and quietly turned off recording. Spotted
+in a downstream repo (data-curated) whose template-managed files are
+byte-identical at these lines.
+
+**All five lint-flagged sites now match without a pipe, and behavior is
+unchanged:** the branch-protection check collapses to
+`[[ -n "$active_ruleset_ids" ]]` (jq output is either empty or rule
+IDs, so emptiness is the whole question), `copilot_rollback` and the
+`pr`/`again` asciinema probes feed here-strings
+(`grep -qE ... <<< "$safe_path"`,
+`grep -q -- '--return' <<< "$(asciinema rec --help 2>/dev/null)"`),
+and the ruleset code-review check captures first - with `|| true`, so
+a gh failure stays an empty result (a non-match) instead of tripping
+`set -e` under the recipe's `set -euo pipefail`. The same latent race
+in `install-prerequisites.sh`'s gh-observer probe was fixed in the
+same stroke: that script runs standalone, never sourced by a recipe,
+so the lint never saw it - but it sets pipefail all the same, and it
+is CHECKSUMS-tracked, so downstream repos get the fix via template
+sync.
+
+**No shellcheck version pinning, deliberately.** CI never lints the
+recipes (shellcheck runs locally via the pre-commit hook and the
+PR-time `_pr-hook`), and the stamp already hashes the shellcheck
+version - a local upgrade self-invalidates the stamp and forces a
+full re-lint, which is exactly how this surfaced. A note in
+`.just/README.md` now records that the lint tracks the latest
+shellcheck (0.12.0+ as of this fix).
+
 ### v11.7 - pre-commit shellcheck hook with a fingerprint stamp so the PR-time lint never reruns (2026-12-02)
 
 **`just hooks_install` wires a tracked `.githooks/pre-commit` into git via
