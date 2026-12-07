@@ -119,6 +119,25 @@ compliance_test:
         exit 1
     fi
 
+# test the reclean audit: cleaned-file detection, stale import lines,
+# the linguist-vendored attribute check, the SUPPORT.md sweep (#466),
+# the y/N fix and refusal paths, and the validate_cleaned_path charter
+# (a hostile manifest entry must never be touched) - driven through
+# the real reclean recipe in fixture workspaces
+[group('Testing/Automation')]
+reclean_test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    echo "{{BLUE}}Testing reclean audit...{{NORMAL}}"
+
+    if .just/lib/reclean_test.sh; then
+        echo "{{GREEN}}All reclean tests passed!{{NORMAL}}"
+    else
+        echo "{{RED}}Some reclean tests failed{{NORMAL}}"
+        exit 1
+    fi
+
 # test the shellcheck result stamp: skip-on-fresh wiring, fingerprint
 # sensitivity, failed-run no-stamp guarantees, pre-commit hook
 # behavior, and hooks_install (source assertions + library/recipe/hook

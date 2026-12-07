@@ -9,6 +9,18 @@ checksums_generate:
     #!/usr/bin/env bash
     set -euo pipefail
 
+    # clean_template removes the generator script from derived repos
+    # (#465): without it there is nothing to run, and forcing the run
+    # past the prompt would mint a bogus CHECKSUMS.json from a history
+    # with no vX.Y tokens - undoing the #448 cleanup. Informational
+    # exit like the template_sync_test guard (#346), not a prompt
+    # into a failure
+    if [[ ! -f ".just/lib/generate_checksums.sh" ]]; then
+        echo "{{YELLOW}}checksums_generate is only available in template-repo{{NORMAL}}"
+        echo "clean_template removed .just/lib/generate_checksums.sh from this derived repo"
+        exit 0
+    fi
+
     # Validate we're in template-repo
     if ! grep -q "fini-net/template-repo" .repo.toml 2>/dev/null; then
         echo "{{YELLOW}}Warning: This recipe is intended for template-repo{{NORMAL}}"
@@ -183,6 +195,249 @@ checksums_diff filepath:
 
     echo
     diff -u "$filepath" "$temp_file" || true
+
+# Audit that clean_template finished its job: every template-only file
+# the manifest says clean_template removes is actually gone, the
+# stale justfile import lines were stripped, .just/ is marked vendored
+# in .gitattributes, and .github/SUPPORT.md points at this repo - then
+# offer to fix whatever it found (one y/N prompt, all-or-nothing).
+# Derived repos only; in template-repo every "debris" file exists on
+# purpose, so the audit is refused with an informational exit there.
+# Debris is legitimate and expected in some forks: one cleaned by an
+# older template version (pre-#465 forks still carry
+# generate_checksums.sh), or a .gitattributes replaced wholesale after
+# the fork. reclean is the sweep that catches both, retroactively.
+# Optional argument: path to a local CHECKSUMS.json to audit against
+# instead of fetching the template's remote manifest (used by
+# reclean_test fixtures).
+# [positional-arguments] keeps this recipe self-contained in derived
+# repos, whose root justfile lacks `set positional-arguments` (#367)
+[group('Template Maintenance')]
+[positional-arguments]
+reclean manifest='':
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    # Only meaningful in derived repos: in template-repo the
+    # clean_template removal set is the product (informational exit,
+    # same shape as template_sync_test, #346)
+    if grep -q "fini-net/template-repo" .repo.toml 2>/dev/null; then
+        echo "{{YELLOW}}reclean is only for derived repos{{NORMAL}}"
+        echo "In template-repo the clean_template removal set is the product."
+        exit 0
+    fi
+
+    # shellcheck source=.just/lib/common.sh
+    source .just/lib/common.sh
+    # shellcheck source=.just/lib/repo_urls.sh
+    source .just/lib/repo_urls.sh
+
+    MANIFEST_FILE=""
+    # shellcheck disable=SC2329  # cleanup is invoked via trap
+    cleanup() {
+        # if-form, not [[ ... ]] && rm: under set -e a failing trap
+        # body fires errexit inside the trap and overrides the exit
+        # status the recipe chose (a declined-yet-clean exit 0 turned
+        # into 1 in reclean_test before this was if-shaped)
+        if [[ -n "$MANIFEST_FILE" ]]; then
+            rm -f "$MANIFEST_FILE"
+        fi
+    }
+    trap cleanup EXIT
+
+    if [[ -n "${1:-}" ]]; then
+        # Local manifest path (reclean_test fixtures); the audit logic
+        # is identical either way
+        if [[ ! -f "$1" ]]; then
+            echo "{{RED}}Error: manifest file not found: $1{{NORMAL}}"
+            exit 1
+        fi
+        MANIFEST_SOURCE="$1"
+    else
+        TEMPLATE_URL="https://raw.githubusercontent.com/fini-net/template-repo/main"
+        MANIFEST_FILE=$(mktemp)
+        MANIFEST_SOURCE="$MANIFEST_FILE"
+        echo "{{BLUE}}Fetching template manifest...{{NORMAL}}"
+        if ! curl -sSL -f "$TEMPLATE_URL/.just/CHECKSUMS.json" -o "$MANIFEST_FILE" 2>/dev/null; then
+            echo "{{RED}}Error: Failed to fetch manifest{{NORMAL}}"
+            exit 1
+        fi
+    fi
+
+    echo
+    echo "Auditing for template debris:"
+    findings=0
+
+    # --- Audit 1: cleaned files that still exist locally ---
+    # The manifest's cleaned_files array is the authoritative removal
+    # set (drift-guarded against the clean_template recipe at
+    # generation time, #381), so this stays current even against
+    # forks cleaned by older template versions. validate_cleaned_path
+    # bounds the blast radius: entries outside the clean_template
+    # charter are reported, never touched
+    leftover_files=""
+    declined=""
+    while IFS= read -r -d '' entry; do
+        if ! validate_cleaned_path "$entry"; then
+            safe_entry=$(sanitize_for_display "$entry")
+            echo "  {{RED}}✗{{NORMAL}} $safe_entry - outside the clean_template removal charter, never touched"
+            declined+="$entry"$'\n'
+            continue
+        fi
+        if [[ -e "$entry" ]]; then
+            echo "  {{YELLOW}}⚠{{NORMAL}} $entry - template file clean_template should have removed"
+            leftover_files+="$entry"$'\n'
+            ((findings += 1))
+        fi
+    done < <(jq -j '.cleaned_files // [] | .[] | . + "\u0000"' "$MANIFEST_SOURCE")
+
+    # --- Audit 2: leftover justfile import lines ---
+    # Detection mirrors the two import strips _remove_template_files
+    # performs (import.*testing.just / import.*clean-template.just) -
+    # note the separator before testing/clean-template is a slash, so
+    # the pattern must not demand a literal dot there
+    leftover_imports=""
+    if [[ -f justfile ]]; then
+        while IFS= read -r line; do
+            echo "  {{YELLOW}}⚠{{NORMAL}} justfile: $line (clean_template should have stripped it)"
+            leftover_imports+="$line"$'\n'
+            ((findings += 1))
+        done < <(grep -E 'import.*testing\.just|import.*clean-template\.just' justfile 2>/dev/null)
+    fi
+
+    # --- Audit 3: .just/** linguist-vendored in .gitattributes ---
+    # The ** glob is required: fnmatch FNM_PATHNAME semantics mean a
+    # single-star .just/* never crosses into .just/lib/
+    vendored_ok=false
+    single_star=false
+    if [[ -f .gitattributes ]]; then
+        if grep -qE '^[[:space:]]*\.just/\*\*[[:space:]].*linguist-vendored' .gitattributes; then
+            vendored_ok=true
+        elif grep -qE '^[[:space:]]*\.just/\*[[:space:]].*linguist-vendored' .gitattributes; then
+            single_star=true
+        fi
+    fi
+    if [[ "$vendored_ok" == true ]]; then
+        echo "  {{GREEN}}✓{{NORMAL}} .just/** marked linguist-vendored in .gitattributes"
+    elif [[ "$single_star" == true ]]; then
+        echo "  {{YELLOW}}⚠{{NORMAL}} .gitattributes marks .just/* (single star) vendored - that misses .just/lib/"
+        ((findings += 1))
+    else
+        echo "  {{YELLOW}}⚠{{NORMAL}} .just/** not marked linguist-vendored in .gitattributes"
+        ((findings += 1))
+    fi
+
+    # --- Audit 4: .github/SUPPORT.md still routing users at the template's tracker (#466) ---
+    support_stale=false
+    if [[ ! -f .github/SUPPORT.md ]]; then
+        echo "  {{BLUE}}⊘{{NORMAL}} .github/SUPPORT.md not present - nothing to audit"
+    elif grep -qF "fini-net/template-repo/issues" .github/SUPPORT.md; then
+        echo "  {{YELLOW}}⚠{{NORMAL}} .github/SUPPORT.md still links to the template's issue tracker"
+        support_stale=true
+        ((findings += 1))
+    else
+        echo "  {{GREEN}}✓{{NORMAL}} .github/SUPPORT.md points at this repo"
+    fi
+
+    if [[ "$findings" -eq 0 ]]; then
+        echo
+        if [[ -n "$declined" ]]; then
+            echo "{{YELLOW}}No debris found, but the manifest lists entries outside the audit charter - see above{{NORMAL}}"
+            exit 1
+        fi
+        echo "{{GREEN}}Clean - no template debris found{{NORMAL}}"
+        exit 0
+    fi
+
+    echo
+    echo "Found $findings issue(s)."
+    echo "Fix all of the above? (y/N)"
+    response=""
+    if ! read -r response; then
+        response=""
+    fi
+    if [[ ! "$response" =~ ^[Yy]$ ]]; then
+        echo "{{YELLOW}}Leaving everything as-is{{NORMAL}}"
+        echo "Run 'just reclean' again and answer y to fix, or clean up by hand."
+        exit 1
+    fi
+
+    # --- Fix (all-or-nothing; validate_cleaned_path already vetted
+    # --- every path below, and declined entries are never touched) ---
+    fixed=0
+    unfixed=0
+
+    if [[ -n "$leftover_files" ]]; then
+        while IFS= read -r entry; do
+            # <<<"$leftover_files" appends one newline to a string
+            # that already ends in one, so an empty final line must
+            # be skipped (rm -f "" succeeds and would misreport)
+            [[ -n "$entry" ]] || continue
+            if [[ -d "$entry" ]]; then
+                if rm -rf "$entry"; then
+                    echo "  {{GREEN}}✓{{NORMAL}} removed directory $entry"
+                    ((fixed += 1))
+                else
+                    echo "  {{RED}}✗{{NORMAL}} could not remove directory $entry"
+                    ((unfixed += 1))
+                fi
+            else
+                if rm -f "$entry"; then
+                    echo "  {{GREEN}}✓{{NORMAL}} removed $entry"
+                    ((fixed += 1))
+                else
+                    echo "  {{RED}}✗{{NORMAL}} could not remove $entry"
+                    ((unfixed += 1))
+                fi
+            fi
+        done <<<"$leftover_files"
+    fi
+
+    if [[ -n "$leftover_imports" ]]; then
+        sed -i.tmp -e '/import.*testing\.just/d' -e '/import.*clean-template\.just/d' justfile
+        rm -f justfile.tmp
+        echo "  {{GREEN}}✓{{NORMAL}} stripped stale template imports from justfile"
+        ((fixed += 1))
+    fi
+
+    if [[ "$vendored_ok" == false ]]; then
+        if [[ -f .gitattributes ]]; then
+            printf '\n# .just/ modules are vendored template tooling - keep them out of\n# GitHub language statistics (added by reclean)\n.just/** linguist-vendored\n' >> .gitattributes
+        else
+            printf '# .gitattributes\n\n# .just/ modules are vendored template tooling - keep them out of\n# GitHub language statistics (added by reclean)\n.just/** linguist-vendored\n' > .gitattributes
+        fi
+        echo "  {{GREEN}}✓{{NORMAL}} marked .just/** linguist-vendored in .gitattributes"
+        ((fixed += 1))
+    fi
+
+    if [[ "$support_stale" == true ]]; then
+        if GITHUB_ORG_REPO=$(origin_org_repo); then
+            read -r GITHUB_ORG GITHUB_REPO <<<"$GITHUB_ORG_REPO"
+            repoint_support_md .github/SUPPORT.md "$GITHUB_ORG" "$GITHUB_REPO" > .github/SUPPORT.md.tmp
+            if grep -qF "fini-net/template-repo/issues" .github/SUPPORT.md.tmp; then
+                rm -f .github/SUPPORT.md.tmp
+                echo "  {{RED}}✗{{NORMAL}} could not repoint .github/SUPPORT.md"
+                ((unfixed += 1))
+            else
+                mv .github/SUPPORT.md.tmp .github/SUPPORT.md
+                echo "  {{GREEN}}✓{{NORMAL}} repointed .github/SUPPORT.md at this repo"
+                ((fixed += 1))
+            fi
+        else
+            echo "  {{RED}}✗{{NORMAL}} cannot determine org/repo from the git origin remote - .github/SUPPORT.md left as-is"
+            ((unfixed += 1))
+        fi
+    fi
+
+    if [[ "$unfixed" -gt 0 || -n "$declined" ]]; then
+        echo
+        echo "{{YELLOW}}Not everything could be fixed - see above (charter-declined entries are never touched){{NORMAL}}"
+        exit 1
+    fi
+
+    echo
+    echo "{{GREEN}}All fixed - this repo now matches the clean_template end state{{NORMAL}}"
+    exit 0
 
 # test template sync logic
 [group('Testing/Automation')]
