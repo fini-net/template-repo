@@ -4,6 +4,113 @@ This file tracks the evolution of the Git/GitHub workflow automation module.
 
 ## December 2026
 
+### v11.9 - clean_template hardening: reclean audit, generator removal, SUPPORT.md repoint (2026-12-07)
+
+**`clean_template` no longer ships the checksum generator to derived
+repos (#465).** `.just/lib/generate_checksums.sh` joins the removal set
+(and `CLEANED_FILES` — the #381 drift guard makes the pair move in the
+same commit), because the script walks template-repo's git history,
+which a derived repo doesn't have: forcing it past the y/N prompt
+didn't fail, it "succeeded" at minting a bogus local `CHECKSUMS.json`
+with version-less entries and a fresh timestamp — freshly misleading
+where #448 had removed the obviously-stale one. The `checksums_generate`
+recipe now guards on the script's absence with the #346 informational
+exit instead of prompting into that failure. Nothing in the sync
+machinery needed the script locally; every sync recipe fetches the
+remote manifest directly, so once it is a cleaned file nothing
+re-downloads it and `checksums_verify` reports it as "removed by
+clean_template" like every other cleaned file.
+
+**`.github/SUPPORT.md` repoints at the fork (#466).** The template's
+support file hardcodes its own issue tracker in absolute URLs — GitHub
+cannot resolve repo-relative links to the issue tracker — so every
+repo forked from the template shipped a support file that sent its
+users to fini-net/template-repo. The new `_clean_support` sub-recipe
+rewrites only the template's literal URL via `repoint_support_md`
+(new in `.just/lib/repo_urls.sh`, alongside `repointed_repo_toml`, so
+the transform has exactly one implementation and free unit tests):
+both the issues?q= search and the issues/new/choose links share the
+`fini-net/template-repo/issues` prefix, deliberately customized links
+to other trackers survive, and reruns are idempotent. A URL-only sed,
+not a regenerate — the surrounding prose is meant to be per-repo
+customized, so unlike `_clean_readme` the file must not be rewritten
+wholesale. Same verify-then-fail shape as `_clean_repo_toml`: if a
+template URL survives the rewrite, the cleanup errors out.
+
+**Derived repos mark `.just/**` as `linguist-vendored`.** The new
+`_clean_gitattributes` step appends the attribute at fork time so
+GitHub's language statistics ignore the template modules — in a
+derived repo they are vendored third-party tooling, not the repo's
+own language, and without the line a Perl/HTML fork shows a spurious
+"Just" slice. The `**` glob is load-bearing: gitattributes patterns
+use fnmatch FNM_PATHNAME semantics, so a single-star `.just/*` line
+never crosses into `.just/lib/` (verified with `git check-attr`,
+which is what Linguist itself shells out to). The template repo does
+not carry the line — here `.just` IS the product — so it is added at
+fork time, not shipped.
+
+**`just reclean` audits that clean_template finished (#465/#466
+retroactive sweep).** For forks that predate any of the above —
+chicks-bricks still carries `generate_checksums.sh` and stale
+SUPPORT.md links, for instance — the new recipe in template-sync.just
+checks four things: every `cleaned_files` entry from the manifest is
+absent locally, the stale justfile import lines are stripped,
+`.gitattributes` carries the vendored line (a single-star form is
+flagged as insufficient), and SUPPORT.md no longer links to the
+template's tracker. The debris list comes from the remote manifest —
+always current, no third list for a drift guard to watch — and the
+fix is one y/N, all-or-nothing, with the caution that a file the fork
+re-added itself is indistinguishable from debris. rm authority over
+remote-manifest paths is what the layered guards are for:
+`validate_cleaned_path` (new in common.sh, the #347 charter applied
+to rm authority) bounds entries to the prefixes clean_template
+actually removes from — `.just/`, `.github/`, `docs/`, the root
+`codecov.yml` — and rejects trailing slashes and empty segments
+(both name a subtree); directory entries must sit on an explicit
+allowlist (`.just/test`, the removal set's only directory) before
+`rm -rf` can run; dangling symlinks are reported through a `-L` arm
+and removed without following the link; `symlinked_parent` declines
+through-symlink paths; and the fix pass re-validates every entry at
+use time, not just audit time. The stale-import strips anchor on
+`import` at line start plus the `.just/<module>.just` path form, in
+reclean and in `_remove_template_files` alike, so a user's own
+`import 'my-testing.just'` and comment lines mentioning the template
+modules survive. The refusal to run in template-repo matches the
+`.repo.toml` `[urls]` values (via `repo_toml_org_repo`, origin remote
+as fallback) rather than a bare substring grep, which would have
+skipped the audit for any fork that mentions the template in a
+comment. The recipe takes an optional local-manifest argument so
+`reclean_test.sh` drives the real recipe from fixtures with no
+network; the suite and its testing recipe are cleaned files too, so
+the #381 guard keeps all three sides (rm list, `CLEANED_FILES`,
+removal set) honest.
+
+**The EXIT trap taught reclean_test a lesson worth recording.** The
+recipe's cleanup trap originally read `[[ -n "$MANIFEST_FILE" ]] &&
+rm -f ...` — and when the manifest was a local path, that compound
+returned 1 inside the trap, `set -e` fired *inside the trap*, and the
+shell's exit status became 1 no matter what the recipe had asked
+for: every exit-0 case in the suite failed while the exit-1 cases
+"passed" for the wrong reason. An if-shaped trap body does not have
+that failure mode; the fix comment in the recipe explains why it is
+if-shaped, because the `&&` form looks innocent and is not.
+
+**The audit is deliberately fail-closed, and its checks are textual
+on purpose.** Declined entries keep `reclean` at exit 1 until they
+are gone by hand or reported upstream — CI should go red when the
+upstream manifest is wrong. The vendored-attribute checks anchor the
+value on both ends, so a line that *un-vendors* the tree
+(`-linguist-vendored`, `linguist-vendored=false`) cannot read as
+vendored, and remain a best-effort textual match (`git check-attr`
+is the oracle when exactness matters). The stale-import strips in
+both `reclean` and `_remove_template_files` anchor on `import` at
+line start plus the quoted `.just/<module>.just` path form, so a
+user's own `import 'my-testing.just'` and trailing-comment mentions
+of the template paths survive. And `repo_urls_test` runs the whole
+`clean_template` chain end to end in a shimmed derived-repo
+workspace, so an ordering bug — removals before the repoints, the
+attribute step after the self-removal — fails CI, not a fork.
+
 ### v11.8 - SC2337: `grep -q` no longer fed by pipes (2026-12-07)
 
 **Shellcheck 0.12.0 added

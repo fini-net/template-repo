@@ -2,7 +2,7 @@
 
 # clean debris out of template
 [group('Utility')]
-clean_template: _clean_readme _clean_repo_toml _remove_template_files
+clean_template: _clean_readme _clean_support _clean_repo_toml _clean_gitattributes _remove_template_files
 
 # generate a clean README
 # No [no-cd]: like every other recipe these run at the justfile directory
@@ -47,6 +47,49 @@ _clean_readme: _on_a_branch
     - [Getting Support](.github/SUPPORT.md)
     - [Security Policy](.github/SECURITY.md)
     END_OF_HEREDOC
+
+# repoint .github/SUPPORT.md's issue-tracker URLs at this repo (from
+# the git origin remote). The template's SUPPORT.md hardcodes its own
+# tracker in absolute URLs (GitHub cannot resolve repo-relative links
+# to the issue tracker), and a fork that never rewrites them ships a
+# support file that sends its users to fini-net/template-repo - bugs
+# get filed in the wrong place, or nobody notices at all (#466).
+# URL-only rewrite via repoint_support_md: the surrounding prose is
+# deliberately per-repo customizable, so unlike _clean_readme this
+# must not regenerate the whole file.
+# No [no-cd] - runs at the repo root like the rest of clean_template
+[group('Utility')]
+_clean_support: _on_a_branch
+    #!/usr/bin/env bash
+    set -euo pipefail # strict mode without tracing
+
+    if [[ ! -f .github/SUPPORT.md ]]; then
+        echo "{{YELLOW}}.github/SUPPORT.md not found - skipping support URL repoint{{NORMAL}}"
+    else
+        source .just/lib/repo_urls.sh
+        if ! GITHUB_ORG_REPO=$(origin_org_repo); then
+            echo "{{RED}}Error: cannot determine org/repo from the git origin remote{{NORMAL}}"
+            exit 1
+        fi
+        read -r GITHUB_ORG GITHUB_REPO <<<"$GITHUB_ORG_REPO"
+        echo "org={{BLUE}}$GITHUB_ORG{{NORMAL}} repo={{BLUE}}$GITHUB_REPO{{NORMAL}}"
+
+        echo "{{BLUE}}Repointing .github/SUPPORT.md at this repo...{{NORMAL}}"
+        repoint_support_md .github/SUPPORT.md "$GITHUB_ORG" "$GITHUB_REPO" > .github/SUPPORT.md.tmp
+        # A surviving template URL means the rewrite did not take at
+        # all - refuse to ship a support file that misdirects users
+        # (same verify-then-fail shape as _clean_repo_toml). Anchored
+        # on the exact prefix the sed rewrites, so check and rewrite
+        # agree and a rewrite that could not take fails loudly
+        if grep -qF "https://github.com/fini-net/template-repo/issues" .github/SUPPORT.md.tmp; then
+            rm -f .github/SUPPORT.md.tmp
+            echo "{{RED}}Error: failed to repoint issue URLs in .github/SUPPORT.md{{NORMAL}}"
+            echo "{{YELLOW}}  If you already ran the search-and-replace step from CLAUDE.md, it{{NORMAL}}"
+            echo "{{YELLOW}}  rewrote the template URL this recipe looks for - fix the links by hand{{NORMAL}}"
+            exit 1
+        fi
+        mv .github/SUPPORT.md.tmp .github/SUPPORT.md
+    fi
 
 # repoint .repo.toml [urls] at this repo (from the git origin remote) and
 # sync its description/topics from GitHub. Must run before
@@ -115,6 +158,40 @@ _clean_repo_toml: _on_a_branch
         echo "{{YELLOW}}Warning: metadata sync did not complete.{{NORMAL}}"
         echo "{{YELLOW}}  A brand-new repo usually needs a GitHub description first.{{NORMAL}}"
         echo "{{YELLOW}}  Set one on GitHub, then run: just cue-sync-from-github{{NORMAL}}"
+    fi
+
+# mark .just/ as vendored in .gitattributes so GitHub's language
+# statistics ignore the template modules - in a derived repo they are
+# vendored third-party tooling, not the repo's own language, and
+# without the attribute they pollute the language bar (a Perl/HTML
+# repo shows a "Just" slice from the template recipes, for example).
+# The ** glob is required: gitattributes patterns use fnmatch
+# FNM_PATHNAME semantics, so a single-star .just/* pattern does not
+# cross into .just/lib/. The template repo itself does not carry the
+# line - there .just IS the product - so it is added at fork time,
+# not shipped. Added after _clean_repo_toml: the metadata sync and
+# the vendored marking are both best-effort tail work; either can be
+# revisited by hand.
+# No [no-cd] - runs at the repo root like the rest of clean_template
+[group('Utility')]
+_clean_gitattributes: _on_a_branch
+    #!/usr/bin/env bash
+    set -euo pipefail # strict mode without tracing
+
+    # The value is anchored on both ends ([[:space:]]+ before,
+    # [[:space:]] or EOL after) so a line that *un-vendors* the tree -
+    # `.just/** -linguist-vendored` or `linguist-vendored=false` -
+    # cannot read as vendored
+    if grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' .gitattributes 2>/dev/null; then
+        echo ".just/** already marked linguist-vendored in .gitattributes"
+    else
+        echo "{{BLUE}}Marking .just/** as linguist-vendored in .gitattributes...{{NORMAL}}"
+        if [[ -f .gitattributes ]]; then
+            printf '\n# .just/ modules are vendored template tooling - keep them out of\n# GitHub language statistics (added by clean_template)\n.just/** linguist-vendored\n' >> .gitattributes
+        else
+            printf '# .gitattributes\n\n# .just/ modules are vendored template tooling - keep them out of\n# GitHub language statistics (added by clean_template)\n.just/** linguist-vendored\n' > .gitattributes
+        fi
+        echo "{{YELLOW}}  (this keeps the vendored just recipes out of GitHub's language stats){{NORMAL}}"
     fi
 
 # remove template-specific files
@@ -239,6 +316,24 @@ _remove_template_files: _on_a_branch
         rm -f ".just/lib/shellcheck_stamp_test.sh"
     fi
 
+    # Remove the template-only manifest generator - it walks
+    # template-repo's git history, which derived repos don't have, so
+    # forcing it there would mint a bogus local CHECKSUMS.json (undoing
+    # the #448 cleanup). Nothing in the sync machinery needs it
+    # locally: every sync recipe fetches the remote manifest directly,
+    # and the checksums_generate recipe guards on its absence (#465)
+    if [[ -f ".just/lib/generate_checksums.sh" ]]; then
+        echo "Removing .just/lib/generate_checksums.sh"
+        rm -f ".just/lib/generate_checksums.sh"
+    fi
+
+    # Remove the reclean test harness (the reclean recipe itself stays
+    # in template-sync.just - it is a derived-repo tool)
+    if [[ -f ".just/lib/reclean_test.sh" ]]; then
+        echo "Removing .just/lib/reclean_test.sh"
+        rm -f ".just/lib/reclean_test.sh"
+    fi
+
     # Remove the template manifest - derived repos fetch the remote one on
     # every sync (template_update.sh curls the template URL), so this local
     # snapshot went stale at fork time (#448)
@@ -263,18 +358,24 @@ _remove_template_files: _on_a_branch
     fi
 
     if [[ -f "justfile" ]]; then
-        if grep -q "import.*clean-template.just" justfile; then
+        # Detection and strip share one anchored, quoted pattern, so
+        # the echo only prints when a line will actually be removed.
+        # just import paths are quoted string literals - requiring
+        # the quotes keeps lines that merely mention the template
+        # path in a trailing comment from being flagged or stripped
+        if grep -qE "^[[:space:]]*import\??[[:space:]]+['\"]\.just\/clean-template\.just['\"]" justfile; then
             echo "Removing clean-template.just import from justfile"
-            sed -i.tmp '/import.*clean-template.just/d' justfile
+            sed -i.tmp -E "/^[[:space:]]*import\??[[:space:]]+['\"]\.just\/clean-template\.just['\"]/d" justfile
             rm -f justfile.tmp
         fi
     fi
 
     # Remove testing import from main justfile
     if [[ -f "justfile" ]]; then
-        if grep -q "import.*testing.just" justfile; then
+        # Same anchored, quoted pattern as the clean-template strip
+        if grep -qE "^[[:space:]]*import\??[[:space:]]+['\"]\.just\/testing\.just['\"]" justfile; then
             echo "Removing testing.just import from justfile"
-            sed -i.tmp '/import.*testing.just/d' justfile
+            sed -i.tmp -E "/^[[:space:]]*import\??[[:space:]]+['\"]\.just\/testing\.just['\"]/d" justfile
             rm -f justfile.tmp
         fi
     fi

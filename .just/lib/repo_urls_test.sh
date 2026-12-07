@@ -13,6 +13,8 @@
 #   - _clean_repo_toml must repoint [urls], seed a placeholder topic via
 #     the gh API when GitHub has none, sync real metadata, and tolerate a
 #     failed sync (e.g. a brand-new repo with no GitHub description)
+#   - clean_template must run its whole sub-recipe chain in order and
+#     produce the clean end state (end-to-end smoke test)
 #
 # This mirrors the recipe-mode coverage template_sync_test.sh added for
 # the checksums gates (#354). The recipe modes need just, cue, and jq;
@@ -117,6 +119,35 @@ expect_repoint() {
 	rm -rf "$workspace"
 }
 
+# Assert repoint_support_md's output for a fixture equals the matching
+# .expected.md byte for byte (same contract as expect_repoint, for the
+# #466 SUPPORT.md transform).
+expect_repoint_md() {
+	local fixture="$1"
+	local label="$2"
+	local fixture_path="$REPO_ROOT/$FIXTURES_DIR/$fixture"
+	local expected_path="${fixture_path%.md}.expected.md"
+
+	if [[ ! -f "$fixture_path" || ! -f "$expected_path" ]]; then
+		fail "$label - missing fixture pair: $fixture"
+		return
+	fi
+
+	local workspace
+	workspace=$(mktemp -d -t repo_urls_support.XXXXXX)
+	if repoint_support_md "$fixture_path" "other-org" "derived-repo" \
+		>"$workspace/out.md" 2>/dev/null \
+		&& cmp -s "$expected_path" "$workspace/out.md"; then
+		pass "$label"
+	else
+		fail "$label - transformed fixture differs from expected output"
+		echo "    --- diff (expected vs actual) ---"
+		diff "$expected_path" "$workspace/out.md" | sed 's/^/    /' || true
+		echo "    --- end diff ---"
+	fi
+	rm -rf "$workspace"
+}
+
 test_normalize_remote_url() {
 	local f=normalize_remote_url
 
@@ -188,6 +219,13 @@ test_repointed_repo_toml() {
 		"missing git_ssh partner inserted into [urls]"
 	expect_repoint "git_ssh_only.toml" \
 		"missing web_url partner inserted into [urls]"
+}
+
+test_repoint_support_md() {
+	expect_repoint_md "support_stale.md" \
+		"template issue-tracker URLs repointed at this repo (#466)"
+	expect_repoint_md "support_repointed.md" \
+		"already-repointed file passes through unchanged (idempotent)"
 }
 
 # Scaffold a workspace holding a copy of the real cue-verify.just (plus
@@ -483,6 +521,168 @@ test_clean_repo_toml_tolerates_sync_failure() {
 	rm -rf "$ws"
 }
 
+# _clean_support (#466): a stale SUPPORT.md gets its issue-tracker
+# URLs repointed at the origin remote's repo, with the deliberately
+# customized links left alone.
+test_clean_support_repoints() {
+	local ws out rc=0 problems=""
+	local label="_clean_support repoints SUPPORT.md at this repo"
+
+	ws=$(mktemp -d -t repo_urls_support.XXXXXX)
+	build_clean_workspace "clean_stale_urls.toml" \
+		'git@github.com:other-org/derived-repo.git' "$ws"
+	mkdir -p "$ws/.github"
+	cp "$REPO_ROOT/$FIXTURES_DIR/support_stale.md" "$ws/.github/SUPPORT.md"
+
+	out=$(run_recipe "$ws" _clean_support \
+		"fixture description" '["fixture-topic"]') || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -qF "https://github.com/other-org/derived-repo/issues?q=" "$ws/.github/SUPPORT.md" \
+		|| problems+="search link not repointed; "
+	grep -qF "https://github.com/other-org/derived-repo/issues/new/choose" "$ws/.github/SUPPORT.md" \
+		|| problems+="issue-templates link not repointed; "
+	if grep -qF "fini-net/template-repo/issues" "$ws/.github/SUPPORT.md"; then
+		problems+="template tracker links remain; "
+	fi
+	# customized links survive the rewrite
+	grep -qF "https://github.com/someone/elsewhere/issues" "$ws/.github/SUPPORT.md" \
+		|| problems+="customized tracker link clobbered; "
+	[[ ! -e "$ws/.github/SUPPORT.md.tmp" ]] || problems+="scratch file left behind; "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# A repo without SUPPORT.md skips the repoint with a warning instead
+# of failing the cleanup.
+test_clean_support_skips_missing() {
+	local ws out rc=0 problems=""
+	local label="_clean_support warns and skips when SUPPORT.md is missing"
+
+	ws=$(mktemp -d -t repo_urls_nosupport.XXXXXX)
+	build_clean_workspace "clean_stale_urls.toml" \
+		'git@github.com:other-org/derived-repo.git' "$ws"
+
+	out=$(run_recipe "$ws" _clean_support \
+		"fixture description" '["fixture-topic"]') || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "skipping support URL repoint" <<<"$out" \
+		|| problems+="skip message missing; "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# _clean_gitattributes marks .just/** linguist-vendored, creating the
+# file when the repo has none, and is idempotent - a second run adds
+# no duplicate line.
+test_clean_gitattributes_appends() {
+	local ws out rc=0 problems="" count
+	local label="_clean_gitattributes appends the vendored line, idempotently"
+
+	ws=$(mktemp -d -t repo_urls_attr.XXXXXX)
+	build_clean_workspace "clean_stale_urls.toml" \
+		'git@github.com:other-org/derived-repo.git' "$ws"
+	rm -f "$ws/.gitattributes"
+
+	out=$(run_recipe "$ws" _clean_gitattributes \
+		"fixture description" '["fixture-topic"]') || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="first run exit code $rc (want 0); "
+	grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored' "$ws/.gitattributes" \
+		|| problems+=".just/** line not added to a missing .gitattributes; "
+
+	# Second run with an existing (still attribute-less) file: no
+	# duplicate line
+	out=$(run_recipe "$ws" _clean_gitattributes \
+		"fixture description" '["fixture-topic"]') || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="second run exit code $rc (want 0); "
+	count=$(grep -cE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored' "$ws/.gitattributes")
+	[[ "$count" -eq 1 ]] || problems+="vendored line appears $count times (want 1); "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# The full clean_template chain, end to end, in the derived-repo
+# workspace shape: every sub-recipe runs in dependency order
+# (_clean_readme → _clean_support → _clean_repo_toml →
+# _clean_gitattributes → _remove_template_files), so an ordering
+# bug - say removals running before the .repo.toml repoint deletes
+# what a later step needs - fails here, not at fork time (Claude
+# review of #489, end-to-end smoke test).
+test_clean_template_end_to_end() {
+	local ws out rc=0 problems=""
+	local label="clean_template: full chain produces the clean end state"
+
+	ws=$(mktemp -d -t repo_urls_full.XXXXXX)
+	build_clean_workspace "clean_stale_urls.toml" \
+		'git@github.com:other-org/derived-repo.git' "$ws"
+
+	# Seed the pre-cleanup fork shape: stale SUPPORT.md, attributeless
+	# .gitattributes, template debris across every removal category,
+	# and a stray testing.just import line
+	mkdir -p "$ws/.github/workflows" "$ws/.just/test/fixtures" "$ws/docs"
+	cp "$REPO_ROOT/$FIXTURES_DIR/support_stale.md" "$ws/.github/SUPPORT.md"
+	printf '* text=auto\n*.md text\n' >"$ws/.gitattributes"
+	touch "$ws/.just/testing.just" "$ws/.just/CHECKSUMS.json" \
+		"$ws/.just/test/fixtures/sample" "$ws/.github/workflows/pr-body-tests.yml" \
+		"$ws/codecov.yml" "$ws/docs/template-repo-banner.png" "$ws/my-testing.just"
+	{
+		printf "import? '.just/testing.just'\n"
+		printf "import 'my-testing.just'\n"
+	} >>"$ws/justfile"
+
+	out=$(run_recipe "$ws" clean_template \
+		"fixture description" '["fixture-topic"]') || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "Template cleanup completed" <<<"$out" \
+		|| problems+="completion message missing; "
+	# _clean_readme ran and rewrote the README for this repo
+	grep -q "A good starting place" "$ws/README.md" \
+		|| problems+="README not regenerated; "
+	# _clean_support ran
+	if grep -qF "fini-net/template-repo/issues" "$ws/.github/SUPPORT.md"; then
+		problems+="SUPPORT.md not repointed; "
+	fi
+	# _clean_repo_toml ran (and the removals after it did not break the sync)
+	grep -qF 'web_url = "https://github.com/other-org/derived-repo"' "$ws/.repo.toml" \
+		|| problems+=".repo.toml urls not repointed; "
+	grep -qF 'description = "fixture description"' "$ws/.repo.toml" \
+		|| problems+="description not synced; "
+	# _clean_gitattributes ran
+	grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' "$ws/.gitattributes" \
+		|| problems+="vendored line not added; "
+	# _remove_template_files ran: debris gone, cleanup self-removed,
+	# stale import stripped, surviving imports intact
+	[[ ! -e "$ws/.just/testing.just" ]] || problems+=".just/testing.just left behind; "
+	[[ ! -e "$ws/.just/CHECKSUMS.json" ]] || problems+=".just/CHECKSUMS.json left behind; "
+	[[ ! -e "$ws/codecov.yml" ]] || problems+="codecov.yml left behind; "
+	[[ ! -e "$ws/.github/workflows/pr-body-tests.yml" ]] \
+		|| problems+="pr-body-tests.yml left behind; "
+	[[ ! -e "$ws/.just/test" ]] || problems+=".just/test left behind; "
+	[[ ! -e "$ws/.just/clean-template.just" ]] \
+		|| problems+="clean-template.just did not self-remove; "
+	if grep -q "import.*clean-template\.just" "$ws/justfile"; then
+		problems+="clean-template import line not stripped; "
+	fi
+	if grep -qE "^[[:space:]]*import\??[[:space:]]+['\"]\.just/testing\.just['\"]" "$ws/justfile"; then
+		problems+="testing import line not stripped; "
+	fi
+	# The user's own similarly-named import survives the strip
+	grep -q "import 'my-testing.just'" "$ws/justfile" \
+		|| problems+="user's own import stripped (over-matching); "
+	grep -q "import '.just/cue-verify.just'" "$ws/justfile" \
+		|| problems+="cue-verify import stripped (over-stripping); "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 main() {
 	echo -e "${BLUE}Running repo_urls tests...${NORMAL}"
 	echo
@@ -491,6 +691,7 @@ main() {
 	test_parse_web_url
 	test_classify_url_mismatch
 	test_repointed_repo_toml
+	test_repoint_support_md
 
 	if recipe_tools_available; then
 		test_sync_refuses_stale_urls
@@ -499,6 +700,10 @@ main() {
 		test_verify_warns_on_org_mismatch
 		test_clean_repo_toml_repoints_and_syncs
 		test_clean_repo_toml_tolerates_sync_failure
+		test_clean_support_repoints
+		test_clean_support_skips_missing
+		test_clean_gitattributes_appends
+		test_clean_template_end_to_end
 	else
 		echo -e "${YELLOW}Skipping recipe-mode tests (need just, cue, and jq on PATH)${NORMAL}"
 		((skipped += 1))
