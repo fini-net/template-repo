@@ -3,7 +3,7 @@
 #
 # Sourced by .just/cue-verify.just (cue-verify, cue-sync-from-github),
 # .just/clean-template.just (_clean_readme, _clean_repo_toml,
-# _clean_support), and .just/template-sync.just (reclean) so GitHub URL
+# _clean_support), and .just/template-sync.just (reclean), so GitHub URL
 # parsing and repointing live in exactly one place.
 #
 # Background: .repo.toml [urls] is the config source of truth, but the git

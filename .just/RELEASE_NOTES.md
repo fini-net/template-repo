@@ -95,16 +95,19 @@ for: every exit-0 case in the suite failed while the exit-1 cases
 that failure mode; the fix comment in the recipe explains why it is
 if-shaped, because the `&&` form looks innocent and is not.
 
-**Two Claude review rounds shaped the guard stack above.** The
-vendored-attribute checks anchor the value on both ends, so a line
-that *un-vendors* the tree (`-linguist-vendored`,
-`linguist-vendored=false`) cannot read as vendored — still a
-best-effort textual match, with `git check-attr` as the oracle.
-Declined exits say outright that declined entries keep the audit at
-exit 1 until they are gone by hand or reported upstream (fail-closed,
-deliberately: CI should go red when the upstream manifest is wrong).
-And `repo_urls_test` gained an end-to-end `clean_template` smoke
-test: the whole sub-recipe chain runs in a shimmed derived-repo
+**The audit is deliberately fail-closed, and its checks are textual
+on purpose.** Declined entries keep `reclean` at exit 1 until they
+are gone by hand or reported upstream — CI should go red when the
+upstream manifest is wrong. The vendored-attribute checks anchor the
+value on both ends, so a line that *un-vendors* the tree
+(`-linguist-vendored`, `linguist-vendored=false`) cannot read as
+vendored, and remain a best-effort textual match (`git check-attr`
+is the oracle when exactness matters). The stale-import strips in
+both `reclean` and `_remove_template_files` anchor on `import` at
+line start plus the quoted `.just/<module>.just` path form, so a
+user's own `import 'my-testing.just'` and trailing-comment mentions
+of the template paths survive. And `repo_urls_test` runs the whole
+`clean_template` chain end to end in a shimmed derived-repo
 workspace, so an ordering bug — removals before the repoints, the
 attribute step after the self-removal — fails CI, not a fork.
 

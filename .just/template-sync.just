@@ -367,17 +367,17 @@ reclean manifest='':
 
     # --- Audit 2: leftover justfile import lines ---
     # Detection mirrors the two import strips _remove_template_files
-    # performs. The pattern anchors on `import` at line start and on
-    # the .just/<module>.just path form, so a user's own
-    # `import 'my-testing.just'` and comment lines that merely mention
-    # the template's testing module are not flagged or stripped
+    # performs, down to the same anchored, quoted pattern: just
+    # import paths are quoted string literals, so requiring the
+    # quotes keeps a user's own `import 'my-testing.just'` and
+    # trailing-comment mentions of the template path out of the audit
     leftover_imports=""
     if [[ -f justfile ]]; then
         while IFS= read -r line; do
             echo "  {{YELLOW}}⚠{{NORMAL}} justfile: $line (clean_template should have stripped it)"
             leftover_imports+="$line"$'\n'
             ((findings += 1))
-        done < <(grep -E '^[[:space:]]*import.*\.just/(testing|clean-template)\.just' justfile 2>/dev/null)
+        done < <(grep -E "^[[:space:]]*import\??[[:space:]]+['\"]\.just/(testing|clean-template)\.just['\"]" justfile 2>/dev/null)
     fi
 
     # --- Audit 3: .just/** linguist-vendored in .gitattributes ---
@@ -491,10 +491,10 @@ reclean manifest='':
     fi
 
     if [[ -n "$leftover_imports" ]]; then
-        # Same anchored patterns _remove_template_files uses: only
-        # lines that start with `import` and name the template's
-        # .just/testing.just or .just/clean-template.just are deleted
-        sed -i.tmp -E -e '/^[[:space:]]*import.*\.just\/testing\.just/d' -e '/^[[:space:]]*import.*\.just\/clean-template\.just/d' justfile
+        # Same anchored, quoted patterns _remove_template_files uses:
+        # only quoted imports of the template's own
+        # .just/testing.just / .just/clean-template.just are deleted
+        sed -i.tmp -E -e "/^[[:space:]]*import\??[[:space:]]+['\"]\.just\/testing\.just['\"]/d" -e "/^[[:space:]]*import\??[[:space:]]+['\"]\.just\/clean-template\.just['\"]/d" justfile
         rm -f justfile.tmp
         echo "  {{GREEN}}✓{{NORMAL}} stripped stale template imports from justfile"
         ((fixed += 1))
@@ -520,6 +520,8 @@ reclean manifest='':
             if grep -qF "https://github.com/fini-net/template-repo/issues" .github/SUPPORT.md.tmp; then
                 rm -f .github/SUPPORT.md.tmp
                 echo "  {{RED}}✗{{NORMAL}} could not repoint .github/SUPPORT.md"
+                echo "  {{YELLOW}}(a search-and-replace of the template's org/repo names would break{{NORMAL}}"
+                echo "  {{YELLOW}} the URL this fix looks for - fix the links by hand){{NORMAL}}"
                 ((unfixed += 1))
             else
                 mv .github/SUPPORT.md.tmp .github/SUPPORT.md

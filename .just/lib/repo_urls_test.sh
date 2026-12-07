@@ -630,8 +630,11 @@ test_clean_template_end_to_end() {
 	printf '* text=auto\n*.md text\n' >"$ws/.gitattributes"
 	touch "$ws/.just/testing.just" "$ws/.just/CHECKSUMS.json" \
 		"$ws/.just/test/fixtures/sample" "$ws/.github/workflows/pr-body-tests.yml" \
-		"$ws/codecov.yml" "$ws/docs/template-repo-banner.png"
-	printf "import? '.just/testing.just'\n" >>"$ws/justfile"
+		"$ws/codecov.yml" "$ws/docs/template-repo-banner.png" "$ws/my-testing.just"
+	{
+		printf "import? '.just/testing.just'\n"
+		printf "import 'my-testing.just'\n"
+	} >>"$ws/justfile"
 
 	out=$(run_recipe "$ws" clean_template \
 		"fixture description" '["fixture-topic"]') || rc=$?
@@ -667,9 +670,12 @@ test_clean_template_end_to_end() {
 	if grep -q "import.*clean-template\.just" "$ws/justfile"; then
 		problems+="clean-template import line not stripped; "
 	fi
-	if grep -q "import.*testing\.just" "$ws/justfile"; then
+	if grep -qE "^[[:space:]]*import\??[[:space:]]+['\"]\.just/testing\.just['\"]" "$ws/justfile"; then
 		problems+="testing import line not stripped; "
 	fi
+	# The user's own similarly-named import survives the strip
+	grep -q "import 'my-testing.just'" "$ws/justfile" \
+		|| problems+="user's own import stripped (over-matching); "
 	grep -q "import '.just/cue-verify.just'" "$ws/justfile" \
 		|| problems+="cue-verify import stripped (over-stripping); "
 

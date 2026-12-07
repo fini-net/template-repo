@@ -84,6 +84,8 @@ _clean_support: _on_a_branch
         if grep -qF "https://github.com/fini-net/template-repo/issues" .github/SUPPORT.md.tmp; then
             rm -f .github/SUPPORT.md.tmp
             echo "{{RED}}Error: failed to repoint issue URLs in .github/SUPPORT.md{{NORMAL}}"
+            echo "{{YELLOW}}  If you already ran the search-and-replace step from CLAUDE.md, it{{NORMAL}}"
+            echo "{{YELLOW}}  rewrote the template URL this recipe looks for - fix the links by hand{{NORMAL}}"
             exit 1
         fi
         mv .github/SUPPORT.md.tmp .github/SUPPORT.md
@@ -356,18 +358,24 @@ _remove_template_files: _on_a_branch
     fi
 
     if [[ -f "justfile" ]]; then
-        if grep -q "import.*clean-template.just" justfile; then
+        # Detection and strip share one anchored, quoted pattern, so
+        # the echo only prints when a line will actually be removed.
+        # just import paths are quoted string literals - requiring
+        # the quotes keeps lines that merely mention the template
+        # path in a trailing comment from being flagged or stripped
+        if grep -qE "^[[:space:]]*import\??[[:space:]]+['\"]\.just\/clean-template\.just['\"]" justfile; then
             echo "Removing clean-template.just import from justfile"
-            sed -i.tmp -E '/^[[:space:]]*import.*\.just\/clean-template\.just/d' justfile
+            sed -i.tmp -E "/^[[:space:]]*import\??[[:space:]]+['\"]\.just\/clean-template\.just['\"]/d" justfile
             rm -f justfile.tmp
         fi
     fi
 
     # Remove testing import from main justfile
     if [[ -f "justfile" ]]; then
-        if grep -q "import.*testing.just" justfile; then
+        # Same anchored, quoted pattern as the clean-template strip
+        if grep -qE "^[[:space:]]*import\??[[:space:]]+['\"]\.just\/testing\.just['\"]" justfile; then
             echo "Removing testing.just import from justfile"
-            sed -i.tmp -E '/^[[:space:]]*import.*\.just\/testing\.just/d' justfile
+            sed -i.tmp -E "/^[[:space:]]*import\??[[:space:]]+['\"]\.just\/testing\.just['\"]/d" justfile
             rm -f justfile.tmp
         fi
     fi
