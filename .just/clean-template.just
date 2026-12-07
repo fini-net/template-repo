@@ -177,7 +177,7 @@ _clean_gitattributes: _on_a_branch
     # The value is anchored on both ends ([[:space:]]+ before,
     # [[:space:]] or EOL after) so a line that *un-vendors* the tree -
     # `.just/** -linguist-vendored` or `linguist-vendored=false` -
-    # cannot read as vendored (Claude review of #489)
+    # cannot read as vendored
     if grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' .gitattributes 2>/dev/null; then
         echo ".just/** already marked linguist-vendored in .gitattributes"
     else
@@ -356,7 +356,7 @@ _remove_template_files: _on_a_branch
     if [[ -f "justfile" ]]; then
         if grep -q "import.*clean-template.just" justfile; then
             echo "Removing clean-template.just import from justfile"
-            sed -i.tmp '/import.*clean-template.just/d' justfile
+            sed -i.tmp -E '/^[[:space:]]*import.*\.just\/clean-template\.just/d' justfile
             rm -f justfile.tmp
         fi
     fi
@@ -365,7 +365,7 @@ _remove_template_files: _on_a_branch
     if [[ -f "justfile" ]]; then
         if grep -q "import.*testing.just" justfile; then
             echo "Removing testing.just import from justfile"
-            sed -i.tmp '/import.*testing.just/d' justfile
+            sed -i.tmp -E '/^[[:space:]]*import.*\.just\/testing\.just/d' justfile
             rm -f justfile.tmp
         fi
     fi

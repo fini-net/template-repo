@@ -230,7 +230,7 @@ EOF
 		;;
 	negated)
 		# Lines that un-set or refuse the attribute must not read as
-		# vendored (Claude review of #489, finding 2)
+		# vendored
 		printf '* text=auto\n.just/** -linguist-vendored\n.just/** linguist-vendored=false\n' >"$ws/.gitattributes"
 		;;
 	esac
@@ -325,6 +325,10 @@ test_fix_on_yes() {
 	out=$(run_reclean "$ws" "y") || rc=$?
 
 	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "Found 10 issue(s)" <<<"$out" \
+		|| problems+="finding count missing; "
+	grep -q "indistinguishable from debris" <<<"$out" \
+		|| problems+="re-added-file caution missing from the prompt; "
 	[[ ! -e "$ws/.just/CHECKSUMS.json" ]] || problems+=".just/CHECKSUMS.json left behind; "
 	[[ ! -e "$ws/.just/testing.just" ]] || problems+=".just/testing.just left behind; "
 	[[ ! -d "$ws/.just/test" ]] || problems+=".just/test directory left behind; "
@@ -438,7 +442,7 @@ test_charter_refusal() {
 
 # Negated vendored lines (-linguist-vendored, linguist-vendored=false)
 # must not read as vendored - the anchored pattern flags them, and
-# the fix appends the real line (Claude review of #489, finding 2).
+# the fix appends the real line.
 test_negated_vendored_lines_flagged() {
 	local ws out rc=0 problems=""
 	local label="negated vendored lines flagged and supplemented"
@@ -466,7 +470,7 @@ test_negated_vendored_lines_flagged() {
 # outside the explicit allowlist (.just/lib would take the sync
 # machinery with it) and a trailing-slash subtree (.github/) are
 # declined and never touched, while in-charter file debris still gets
-# fixed (Claude review of #489, finding 1).
+# fixed.
 test_directory_outside_allowlist_untouched() {
 	local ws out rc=0 problems=""
 	local label="out-of-allowlist directories reported, never rm -rf'd"
@@ -524,7 +528,7 @@ test_comment_mentioning_template_proceeds() {
 
 # A dangling symlink at a cleaned path is debris - [[ -e ]] misses it,
 # so the audit's -L arm must catch it and rm -f must remove the link
-# itself without following it (Claude review of #489).
+# itself without following it.
 test_dangling_symlink_removed() {
 	local ws out rc=0 problems=""
 	local label="dangling symlink at a cleaned path: reported and removed"
@@ -547,8 +551,7 @@ test_dangling_symlink_removed() {
 }
 
 # A symlinked parent makes rm act outside the repo: an entry that
-# resolves through a symlinked directory is declined and never touched
-# (Claude review of #489).
+# resolves through a symlinked directory is declined and never touched.
 test_symlinked_parent_declined() {
 	local ws out rc=0 problems=""
 	local label="entry under a symlinked parent: declined, never touched"
@@ -576,6 +579,44 @@ EOF
 		|| problems+="symlink-parent message missing; "
 	[[ -e "$ws/scratch-dir/innocent.png" ]] \
 		|| problems+="file behind the symlink was removed; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# The anchored import patterns only touch lines that start with
+# `import` and name the template's own .just/testing.just /
+# .just/clean-template.just paths: a user's own similarly-named
+# import and a comment line that merely mentions the template module
+# survive the fix alongside a real stale import being stripped.
+test_user_imports_survive() {
+	local ws out rc=0 problems=""
+	local label="user import lines and comments survive the strip"
+
+	ws=$(mktemp -d -t reclean_userimport.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed stale
+	touch "$ws/my-testing.just"
+	cat >"$ws/justfile" <<'EOF'
+import 'my-testing.just'
+# the template used to import .just/testing.just here
+import? '.just/testing.just'
+import '.just/template-sync.just'
+EOF
+	touch "$ws/.just/CHECKSUMS.json"
+
+	out=$(run_reclean "$ws" "y") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "import 'my-testing.just'" "$ws/justfile" \
+		|| problems+="user's own import was stripped; "
+	grep -q "the template used to import" "$ws/justfile" \
+		|| problems+="comment line was stripped; "
+	if grep -qE "^[[:space:]]*import.*\.just/testing\.just" "$ws/justfile"; then
+		problems+="stale template import not stripped; "
+	fi
+	[[ ! -e "$ws/.just/CHECKSUMS.json" ]] \
+		|| problems+=".just/CHECKSUMS.json left behind; "
 
 	report_case "$label" "$problems" "$out"
 	rm -rf "$ws"
@@ -661,6 +702,7 @@ main() {
 		test_comment_mentioning_template_proceeds
 		test_dangling_symlink_removed
 		test_symlinked_parent_declined
+		test_user_imports_survive
 		test_charter_refusal
 		test_template_repo_refused
 		test_missing_manifest_errors

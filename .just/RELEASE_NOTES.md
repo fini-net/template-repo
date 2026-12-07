@@ -58,17 +58,32 @@ absent locally, the stale justfile import lines are stripped,
 `.gitattributes` carries the vendored line (a single-star form is
 flagged as insufficient), and SUPPORT.md no longer links to the
 template's tracker. The debris list comes from the remote manifest —
-always current, no third list for a drift guard to watch — with one
-y/N prompt that fixes everything found. `validate_cleaned_path` (new
-in common.sh, the #347 charter applied to rm authority) bounds the
-blast radius: entries outside the prefixes clean_template actually
-removes from — `.just/`, `.github/`, `docs/`, and the root
-`codecov.yml` — are reported, never touched, so a drifted or hostile
-manifest cannot turn the audit into a file-shredder. The recipe takes
-an optional local-manifest argument so `reclean_test.sh` drives the
-real recipe from fixtures with no network; the suite and its testing
-recipe are cleaned files too, so the #381 guard keeps all three
-sides (rm list, `CLEANED_FILES`, removal set) honest.
+always current, no third list for a drift guard to watch — and the
+fix is one y/N, all-or-nothing, with the caution that a file the fork
+re-added itself is indistinguishable from debris. rm authority over
+remote-manifest paths is what the layered guards are for:
+`validate_cleaned_path` (new in common.sh, the #347 charter applied
+to rm authority) bounds entries to the prefixes clean_template
+actually removes from — `.just/`, `.github/`, `docs/`, the root
+`codecov.yml` — and rejects trailing slashes and empty segments
+(both name a subtree); directory entries must sit on an explicit
+allowlist (`.just/test`, the removal set's only directory) before
+`rm -rf` can run; dangling symlinks are reported through a `-L` arm
+and removed without following the link; `symlinked_parent` declines
+through-symlink paths; and the fix pass re-validates every entry at
+use time, not just audit time. The stale-import strips anchor on
+`import` at line start plus the `.just/<module>.just` path form, in
+reclean and in `_remove_template_files` alike, so a user's own
+`import 'my-testing.just'` and comment lines mentioning the template
+modules survive. The refusal to run in template-repo matches the
+`.repo.toml` `[urls]` values (via `repo_toml_org_repo`, origin remote
+as fallback) rather than a bare substring grep, which would have
+skipped the audit for any fork that mentions the template in a
+comment. The recipe takes an optional local-manifest argument so
+`reclean_test.sh` drives the real recipe from fixtures with no
+network; the suite and its testing recipe are cleaned files too, so
+the #381 guard keeps all three sides (rm list, `CLEANED_FILES`,
+removal set) honest.
 
 **The EXIT trap taught reclean_test a lesson worth recording.** The
 recipe's cleanup trap originally read `[[ -n "$MANIFEST_FILE" ]] &&
@@ -80,41 +95,16 @@ for: every exit-0 case in the suite failed while the exit-1 cases
 that failure mode; the fix comment in the recipe explains why it is
 if-shaped, because the `&&` form looks innocent and is not.
 
-**The Claude review of #489 tightened three guards.**
-`validate_cleaned_path` now also rejects trailing slashes and empty
-path segments — both name a subtree, not a file, and `rm -rf` would
-have taken the whole directory — and directory entries that survive
-it must sit on reclean's explicit directory allowlist (the directory
-entries of the current removal set: `.just/test` and nothing else)
-before `rm -rf` ever runs, so a drifted or hostile manifest listing
-`.just/lib` or a bare `.github/` is declined and reported instead of
-turning one y/N into a tree wipe; directory findings say so in the
-prompt listing ("will rm -rf"). The vendored-attribute checks in both
-reclean and `_clean_gitattributes` anchor the value on both ends, so
-a line that *un-vendors* the tree — `.just/** -linguist-vendored`,
-`linguist-vendored=false` — can no longer read as vendored. And the
-derived-repo refusal matches the `.repo.toml` `[urls]` values (via
-`repo_toml_org_repo`, with the origin remote as fallback when cue is
-absent) instead of a bare substring grep, which used to refuse any
-fork that mentioned the template in a comment and silently skip the
-audit.
-
-**The follow-up review round added symlink armor and a full-chain
-smoke test.** Audit 1's existence check gained a `-L` arm: a dangling
-symlink at a cleaned path is debris `[[ -e ]]` cannot see, and `rm -f`
-removes the link itself without following it — a leftover broken link
-is now reported and fixed like any other. Through-symlink paths are
-declined: `symlinked_parent` walks each entry's parent components and
-refuses to act through a symlinked directory, because rm on such a
-path acts on the link target outside the repo (far-fetched — it needs
-a hostile checkout, which can already edit the recipes — but the
-check is one loop). The vendored check carries a best-effort note
-(`linguist-vendored=true` is valid gitattributes syntax it does not
-credit; `git check-attr` is the oracle when exactness matters), and
-both declined exits now say outright that declined entries keep the
-audit at exit 1 until they are gone by hand or reported upstream.
-`repo_urls_test` grew the end-to-end `clean_template` smoke test
-Claude asked for: the whole chain runs in a shimmed derived-repo
+**Two Claude review rounds shaped the guard stack above.** The
+vendored-attribute checks anchor the value on both ends, so a line
+that *un-vendors* the tree (`-linguist-vendored`,
+`linguist-vendored=false`) cannot read as vendored — still a
+best-effort textual match, with `git check-attr` as the oracle.
+Declined exits say outright that declined entries keep the audit at
+exit 1 until they are gone by hand or reported upstream (fail-closed,
+deliberately: CI should go red when the upstream manifest is wrong).
+And `repo_urls_test` gained an end-to-end `clean_template` smoke
+test: the whole sub-recipe chain runs in a shimmed derived-repo
 workspace, so an ordering bug — removals before the repoints, the
 attribute step after the self-removal — fails CI, not a fork.
 

@@ -229,7 +229,7 @@ reclean manifest='':
     # [urls] values (parsed by repo_toml_org_repo) rather than the old
     # bare-substring grep, which also refused any fork that mentioned
     # the template in a .repo.toml comment and silently skipped the
-    # audit (Claude review of #489). The origin remote is the fallback
+    # audit and skip it. The origin remote is the fallback
     # when cue cannot parse .repo.toml, so a cue-less template-repo
     # checkout is still refused
     if [[ "$(repo_toml_org_repo 2>/dev/null || echo '')" == "fini-net template-repo" ]] \
@@ -261,6 +261,17 @@ reclean manifest='':
         fi
         MANIFEST_SOURCE="$1"
     else
+        # The manifest is fetched from the template repo's main branch,
+        # live, on purpose: the debris list must track the template's
+        # current removal set (that is what catches forks cleaned by
+        # older template versions), and the same trust already backs
+        # update_from_template, which writes template-controlled files
+        # into .just/ that the recipes then execute. reclean's extra
+        # authority - rm under the charter prefixes - is what the
+        # layered guards are for: validate_cleaned_path bounds the
+        # paths, the directory allowlist bounds rm -rf, and
+        # symlinked_parent bounds through-link action, so a hostile
+        # manifest degrades into reporting noise, not deletion
         TEMPLATE_URL="https://raw.githubusercontent.com/fini-net/template-repo/main"
         MANIFEST_FILE=$(mktemp)
         MANIFEST_SOURCE="$MANIFEST_FILE"
@@ -297,7 +308,7 @@ reclean manifest='':
     # A symlinked parent makes rm act on the link target, outside this
     # repo; through-symlink paths are declined. Far-fetched - it needs
     # a hostile checkout, which can already edit the recipes - but the
-    # check is one loop (Claude review of #489 follow-up). Parents
+    # check is one loop. Parents
     # only: the entry itself may be a symlink (rm removes the link,
     # never the target, and a dangling link at a cleaned path is
     # legitimate debris to report and remove)
@@ -348,16 +359,17 @@ reclean manifest='':
 
     # --- Audit 2: leftover justfile import lines ---
     # Detection mirrors the two import strips _remove_template_files
-    # performs (import.*testing.just / import.*clean-template.just) -
-    # note the separator before testing/clean-template is a slash, so
-    # the pattern must not demand a literal dot there
+    # performs. The pattern anchors on `import` at line start and on
+    # the .just/<module>.just path form, so a user's own
+    # `import 'my-testing.just'` and comment lines that merely mention
+    # the template's testing module are not flagged or stripped
     leftover_imports=""
     if [[ -f justfile ]]; then
         while IFS= read -r line; do
             echo "  {{YELLOW}}⚠{{NORMAL}} justfile: $line (clean_template should have stripped it)"
             leftover_imports+="$line"$'\n'
             ((findings += 1))
-        done < <(grep -E 'import.*testing\.just|import.*clean-template\.just' justfile 2>/dev/null)
+        done < <(grep -E '^[[:space:]]*import.*\.just/(testing|clean-template)\.just' justfile 2>/dev/null)
     fi
 
     # --- Audit 3: .just/** linguist-vendored in .gitattributes ---
@@ -365,7 +377,7 @@ reclean manifest='':
     # single-star .just/* never crosses into .just/lib/
     # The value is anchored on both ends so a line that *un-vendors*
     # the tree (-linguist-vendored, linguist-vendored=false) cannot
-    # read as vendored (Claude review of #489). Still a best-effort
+    # read as vendored. Still a best-effort
     # textual match: `linguist-vendored=true` is valid gitattributes
     # syntax this does not credit (the failure mode is one harmless
     # duplicate appended line), and a later negating line such as
@@ -417,6 +429,7 @@ reclean manifest='':
 
     echo
     echo "Found $findings issue(s)."
+    echo "{{YELLOW}}Review each path above before answering: a file you re-added yourself (your own codecov.yml, for example) is indistinguishable from debris - answer n and remove real debris by hand if in doubt{{NORMAL}}"
     echo "Fix all of the above? (y/N)"
     response=""
     if ! read -r response; then
@@ -439,6 +452,16 @@ reclean manifest='':
             # that already ends in one, so an empty final line must
             # be skipped (rm -f "" succeeds and would misreport)
             [[ -n "$entry" ]] || continue
+            # Re-validate at use time, not just audit time: the
+            # prompt pause is a window in which a path can be
+            # replaced by a symlink or a directory. A path that no
+            # longer matches what the audit saw is never touched
+            if symlinked_parent "$entry" \
+                || { [[ -d "$entry" ]] && [[ " $CLEANED_DIR_ALLOWLIST " != *" $entry "* ]]; }; then
+                echo "  {{RED}}✗{{NORMAL}} $entry changed since the audit - never touched"
+                ((unfixed += 1))
+                continue
+            fi
             if [[ -d "$entry" ]]; then
                 if rm -rf "$entry"; then
                     echo "  {{GREEN}}✓{{NORMAL}} removed directory $entry"
@@ -460,11 +483,10 @@ reclean manifest='':
     fi
 
     if [[ -n "$leftover_imports" ]]; then
-        # Same deletion patterns _remove_template_files uses - the sed
-        # also drops comment lines that merely mention these imports,
-        # which is consistent with the fork-time recipe's behavior
-        # (Claude review of #489, informational)
-        sed -i.tmp -e '/import.*testing\.just/d' -e '/import.*clean-template\.just/d' justfile
+        # Same anchored patterns _remove_template_files uses: only
+        # lines that start with `import` and name the template's
+        # .just/testing.just or .just/clean-template.just are deleted
+        sed -i.tmp -E -e '/^[[:space:]]*import.*\.just\/testing\.just/d' -e '/^[[:space:]]*import.*\.just\/clean-template\.just/d' justfile
         rm -f justfile.tmp
         echo "  {{GREEN}}✓{{NORMAL}} stripped stale template imports from justfile"
         ((fixed += 1))

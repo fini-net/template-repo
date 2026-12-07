@@ -65,7 +65,7 @@ validate_cleaned_path() {
 	[[ "$filepath" != /* ]] || return 1
 	# Reject trailing slashes and empty path segments: both name a
 	# subtree rather than a file, and rm -rf would take the whole
-	# directory (Claude review of #489)
+	# directory
 	[[ "$filepath" != */ && "$filepath" != *//* ]] || return 1
 	# Reject backslashes, embedded quotes, and control characters
 	# (control chars in a manifest entry could spoof extra output
