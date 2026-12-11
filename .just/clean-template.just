@@ -181,8 +181,11 @@ _clean_gitattributes: _on_a_branch
     # The value is anchored on both ends ([[:space:]]+ before,
     # [[:space:]] or EOL after) so a line that *un-vendors* the tree -
     # `.just/** -linguist-vendored` or `linguist-vendored=false` -
-    # cannot read as vendored
-    if grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' .gitattributes 2>/dev/null; then
+    # cannot read as vendored. A leading / is accepted because a
+    # pattern that already contains a slash is directory-anchored
+    # either way - `/.just/** linguist-vendored` is a common spelling
+    # in the wild (#492)
+    if grep -qE '^[[:space:]]*/?\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' .gitattributes 2>/dev/null; then
         echo ".just/** already marked linguist-vendored in .gitattributes"
     else
         echo "{{BLUE}}Marking .just/** as linguist-vendored in .gitattributes...{{NORMAL}}"

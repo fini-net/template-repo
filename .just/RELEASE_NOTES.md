@@ -4,6 +4,45 @@ This file tracks the evolution of the Git/GitHub workflow automation module.
 
 ## December 2026
 
+### v12.0 - reclean prompts per finding; leading-slash vendored patterns (#492) (2026-12-11)
+
+**`just reclean each` asks one y/N per finding.** The audit's single
+"Fix all of the above? (y/N)" is the right shape for a CI sweep but
+awkward when one finding is intentional - a codecov.yml the fork
+re-added is indistinguishable from debris, so answering y deletes it
+and answering n strands the other nine findings. The new literal
+`each` token prompts per finding instead: files in manifest order,
+each stale justfile import line, the vendored attribute, the
+SUPPORT.md repoint. A declined finding is left as-is and counted as
+skipped, but it is still debris - the exit stays 1 until everything
+is gone, because reclean's contract is "exit 0 means clean," not
+"exit 0 means you were asked." just passes recipe arguments through
+raw under `[positional-arguments]`, so the bare token is the whole
+interface (`just reclean each`, or `just reclean manifest.json each`
+in the reclean_test fixtures); any other second argument errors
+rather than being silently ignored, EOF counts as n, and the default
+all-or-nothing mode is byte-identical to before. The import strip
+also changed shape under the hood: approved lines are removed in one
+exact whole-line pass (`grep -vxFf` on the lines the audit collected)
+instead of the one-shot sed, which is what makes a per-line decline
+possible without pattern-rebuilding.
+
+**Leading-slash vendored patterns read as vendored (#492).** Both
+vendored-attribute checks - reclean's Audit 3 and
+`_clean_gitattributes` - anchored their greps on a bare `.just/` at
+the start of the line, but a leading `/` is common in the wild (it
+is how data-curated spells it) and is semantically a no-op for a
+pattern that already contains a slash. The fix is an optional `/?`
+in both branches of both checks: `/.just/** linguist-vendored` no
+longer reports "not marked" (and a y-fix no longer appends a
+redundant duplicate), and `/.just/*` lands in the single-star
+insufficiency branch where it belongs. `git check-attr` was
+considered as the exact-semantics alternative and deferred: it would
+handle `linguist-vendored=true` and later negating patterns, but it
+flattens the single-star warning taxonomy and reshapes the test
+matrix for a failure mode whose whole cost is one harmless duplicate
+line.
+
 ### v11.9 - clean_template hardening: reclean audit, generator removal, SUPPORT.md repoint (2026-12-07)
 
 **`clean_template` no longer ships the checksum generator to derived

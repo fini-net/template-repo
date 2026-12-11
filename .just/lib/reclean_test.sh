@@ -15,7 +15,12 @@
 # alone on n; a single-star .just/* vendored line is flagged as
 # insufficient and upgraded; negated vendored lines
 # (-linguist-vendored, linguist-vendored=false) do not read as
-# vendored; a dangling symlink at a cleaned path is reported and
+# vendored; a leading-slash /.just/** vendored line reads as vendored
+# (#492) and a y-fix appends no duplicate; the `each` token prompts
+# per finding (all-yes fixes everything, a selective n keeps just
+# that finding, all-no leaves everything as-is); an unknown second
+# argument errors instead of being silently ignored; a dangling
+# symlink at a cleaned path is reported and
 # removed without following the link; an entry resolving through a
 # symlinked parent directory is declined; manifest entries outside
 # the clean_template removal charter and directories outside the
@@ -179,7 +184,8 @@ EOF
 # real git remote for origin_org_repo, and a .gitattributes plus
 # SUPPORT.md shaped per arguments:
 #   $4 attr: "plain" (no vendored line), "double-star" (** present),
-#            "single-star" (* present)
+#            "single-star" (* present), "leading-slash" (/.just/**),
+#            "negated" (lines that un-vendor the tree)
 #   $5 support: "stale" (template URLs) or "repointed"
 #   $6 imports: "stale" (leftover import? lines) or "clean"
 # The manifest is written to $ws/manifest.json ("standard" unless $7).
@@ -228,6 +234,12 @@ EOF
 	single-star)
 		printf '* text=auto\n.just/* linguist-vendored\n' >"$ws/.gitattributes"
 		;;
+	leading-slash)
+		# A leading / is semantically a no-op for a pattern that
+		# already contains a slash, and is a common spelling in the
+		# wild (#492)
+		printf '* text=auto\n/.just/** linguist-vendored\n' >"$ws/.gitattributes"
+		;;
 	negated)
 		# Lines that un-set or refuse the attribute must not read as
 		# vendored
@@ -262,13 +274,16 @@ seed_debris() {
 	printf '# README of the derived repo\n' >"$ws/README.md"
 }
 
-# Run the real reclean recipe in the workspace with the local manifest
-# argument and the given stdin (prompt answer).
+# Run the real reclean recipe in the workspace with the given recipe
+# arguments ($3, default the local manifest; append the `each` token
+# for per-finding mode) and the given stdin (prompt answers, one per
+# line for each-mode).
 run_reclean() {
-	local ws="$1" answer="$2"
+	local ws="$1" answer="$2" args="${3:-manifest.json}"
 	(
 		cd "$ws" || exit 1
-		just reclean manifest.json <<<"$answer" 2>&1
+		# shellcheck disable=SC2086  # $args is a deliberate word list
+		just reclean $args <<<"$answer" 2>&1
 	)
 }
 
@@ -390,6 +405,122 @@ test_refusal_on_no() {
 	rm -rf "$ws"
 }
 
+# each-mode: the `each` token replaces the all-or-nothing prompt
+# with one y/N per finding - files in manifest order, then the import
+# lines, the vendored attribute, SUPPORT.md. All yes reaches the same
+# end state as the all-or-nothing y.
+test_each_mode_all_yes() {
+	local ws out rc=0 problems=""
+	local label="each-mode: y to every prompt fixes everything, exit 0"
+
+	ws=$(mktemp -d -t reclean_eachyes.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		plain stale stale
+	seed_debris "$ws"
+
+	# 10 findings: 6 manifest entries, 2 import lines, the vendored
+	# attribute, SUPPORT.md - one y each
+	out=$(run_reclean "$ws" "$(printf 'y\n%.0s' {1..10})" "manifest.json each") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "Per-finding mode" <<<"$out" \
+		|| problems+="per-finding mode banner missing; "
+	grep -q "Remove .just/CHECKSUMS.json? (y/N)" <<<"$out" \
+		|| problems+="per-file prompt missing; "
+	grep -q "Repoint .github/SUPPORT.md at this repo (y/N)" <<<"$out" \
+		|| problems+="SUPPORT.md prompt missing; "
+	if grep -q "Fix all of the above" <<<"$out"; then
+		problems+="all-or-nothing prompt shown in each-mode; "
+	fi
+	[[ ! -e "$ws/.just/CHECKSUMS.json" ]] || problems+=".just/CHECKSUMS.json left behind; "
+	[[ ! -d "$ws/.just/test" ]] || problems+=".just/test directory left behind; "
+	[[ ! -e "$ws/codecov.yml" ]] || problems+="codecov.yml left behind; "
+	if grep -q "import.*testing\.just" "$ws/justfile"; then
+		problems+="testing import line left behind; "
+	fi
+	grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored' "$ws/.gitattributes" \
+		|| problems+=".just/** linguist-vendored not added; "
+	grep -qF "https://github.com/other-org/derived-repo/issues" "$ws/.github/SUPPORT.md" \
+		|| problems+="SUPPORT.md not repointed; "
+	[[ -e "$ws/README.md" ]] || problems+="README.md collateral damage; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# each-mode, selective: an n answers only its own finding - here the
+# first manifest entry and the testing.just import line are kept while
+# everything else is fixed, and the run exits 1 because the skipped
+# findings are still debris.
+test_each_mode_selective() {
+	local ws out rc=0 problems=""
+	local label="each-mode: selective n keeps just that finding, exit 1"
+
+	ws=$(mktemp -d -t reclean_eachsel.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		plain stale stale
+	seed_debris "$ws"
+
+	# Manifest order (.just/CHECKSUMS.json first), then the
+	# testing.just import line: n for those two, y for the rest
+	out=$(run_reclean "$ws" $'n\ny\ny\ny\ny\ny\nn\ny\ny\ny' "manifest.json each") || rc=$?
+
+	[[ $rc -eq 1 ]] || problems+="exit code $rc (want 1); "
+	[[ -e "$ws/.just/CHECKSUMS.json" ]] \
+		|| problems+=".just/CHECKSUMS.json removed despite the n; "
+	[[ ! -e "$ws/.just/testing.just" ]] \
+		|| problems+=".just/testing.just left behind; "
+	[[ ! -d "$ws/.just/test" ]] || problems+=".just/test left behind; "
+	[[ ! -e "$ws/codecov.yml" ]] || problems+="codecov.yml left behind; "
+	grep -q "import.*testing\.just" "$ws/justfile" \
+		|| problems+="declined import line was stripped anyway; "
+	if grep -q "import.*clean-template\.just" "$ws/justfile"; then
+		problems+="approved import line left behind; "
+	fi
+	grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored' "$ws/.gitattributes" \
+		|| problems+=".just/** linguist-vendored not added; "
+	grep -qF "https://github.com/other-org/derived-repo/issues" "$ws/.github/SUPPORT.md" \
+		|| problems+="SUPPORT.md not repointed; "
+	grep -q "finding(s) left as-is" <<<"$out" \
+		|| problems+="skipped summary missing; "
+	[[ -e "$ws/README.md" ]] || problems+="README.md collateral damage; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# each-mode, all-no: every finding is left exactly as it was - the
+# per-finding twin of the all-or-nothing n.
+test_each_mode_all_no() {
+	local ws out rc=0 problems=""
+	local label="each-mode: n to every prompt leaves everything as-is, exit 1"
+
+	ws=$(mktemp -d -t reclean_eachno.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		plain stale stale
+	seed_debris "$ws"
+
+	out=$(run_reclean "$ws" "$(printf 'n\n%.0s' {1..10})" "manifest.json each") || rc=$?
+
+	[[ $rc -eq 1 ]] || problems+="exit code $rc (want 1); "
+	[[ -e "$ws/.just/CHECKSUMS.json" ]] \
+		|| problems+=".just/CHECKSUMS.json was removed anyway; "
+	[[ -e "$ws/.just/testing.just" ]] \
+		|| problems+=".just/testing.just was removed anyway; "
+	if ! grep -q "import.*testing\.just" "$ws/justfile"; then
+		problems+="import line stripped anyway; "
+	fi
+	if grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored' "$ws/.gitattributes"; then
+		problems+="vendored attribute added anyway; "
+	fi
+	if ! grep -qF "fini-net/template-repo/issues" "$ws/.github/SUPPORT.md"; then
+		problems+="SUPPORT.md repointed anyway; "
+	fi
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 # A single-star .just/* vendored line is insufficient (fnmatch does
 # not cross into .just/lib/), so reclean flags it and the fix appends
 # the ** form alongside.
@@ -461,6 +592,56 @@ test_negated_vendored_lines_flagged() {
 	fi
 	grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' "$ws/.gitattributes" \
 		|| problems+=".just/** line not appended; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# A leading-slash vendored pattern (/.just/** linguist-vendored,
+# #492) is directory-anchored exactly like .just/**, so the audit
+# reads it as vendored: a clean fork stays clean.
+test_leading_slash_vendored_clean() {
+	local ws out rc=0 problems=""
+	local label="leading-slash vendored line: reads as vendored, clean stays clean"
+
+	ws=$(mktemp -d -t reclean_slashclean.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		leading-slash repointed clean
+
+	out=$(run_reclean "$ws" "") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "Clean - no template debris found" <<<"$out" \
+		|| problems+="clean message missing; "
+	if grep -q "not marked linguist-vendored" <<<"$out"; then
+		problems+="leading-slash line flagged as unvendored; "
+	fi
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# The same leading-slash line during a fix: vendored_ok reads as
+# true, so y-fixing other debris must not append a redundant
+# .just/** line.
+test_leading_slash_vendored_no_duplicate() {
+	local ws out count rc=0 problems=""
+	local label="leading-slash vendored line: y-fix appends no duplicate"
+
+	ws=$(mktemp -d -t reclean_slashfix.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		leading-slash stale stale
+	seed_debris "$ws"
+
+	out=$(run_reclean "$ws" "y") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	count=$(grep -cE '^[[:space:]]*/?\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' "$ws/.gitattributes")
+	[[ "$count" -eq 1 ]] \
+		|| problems+="vendored line appears $count times (want 1); "
+	if grep -q "marked .just/\*\* linguist-vendored in .gitattributes" <<<"$out"; then
+		problems+="a duplicate vendored line was appended; "
+	fi
 
 	report_case "$label" "$problems" "$out"
 	rm -rf "$ws"
@@ -685,6 +866,42 @@ test_missing_support_skipped() {
 	rm -rf "$ws"
 }
 
+# A second argument that is not the `each` token is a typo that would
+# otherwise leave the audit all-or-nothing - error loudly instead.
+# Also covers `each` as the first argument with a stray second token,
+# which fails fast before any manifest fetch.
+test_unknown_option_errors() {
+	local ws out rc=0 problems=""
+	local label="unknown option argument errors, exits 1"
+
+	ws=$(mktemp -d -t reclean_badarg.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean
+
+	out=$(run_reclean "$ws" "" "manifest.json ecah") || rc=$?
+
+	[[ $rc -eq 1 ]] || problems+="exit code $rc (want 1); "
+	grep -q "unknown option: ecah" <<<"$out" \
+		|| problems+="error message missing; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+
+	ws=$(mktemp -d -t reclean_badarg2.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean
+	problems=""
+	rc=0
+	out=$(run_reclean "$ws" "" "each manifest.json") || rc=$?
+
+	[[ $rc -eq 1 ]] || problems+="exit code $rc (want 1); "
+	grep -q "unknown option: manifest.json" <<<"$out" \
+		|| problems+="first-slot-each error message missing; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 main() {
 	echo -e "${BLUE}Running reclean tests...${NORMAL}"
 	echo
@@ -695,8 +912,13 @@ main() {
 		test_clean_fork
 		test_fix_on_yes
 		test_refusal_on_no
+		test_each_mode_all_yes
+		test_each_mode_selective
+		test_each_mode_all_no
 		test_single_star_upgraded
 		test_negated_vendored_lines_flagged
+		test_leading_slash_vendored_clean
+		test_leading_slash_vendored_no_duplicate
 		test_directory_outside_allowlist_untouched
 		test_comment_mentioning_template_proceeds
 		test_dangling_symlink_removed
@@ -706,6 +928,7 @@ main() {
 		test_template_repo_refused
 		test_missing_manifest_errors
 		test_missing_support_skipped
+		test_unknown_option_errors
 	else
 		echo -e "${YELLOW}Skipping recipe-mode tests (need just, jq, and git on PATH)${NORMAL}"
 		((skipped += 1))
