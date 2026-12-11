@@ -23,9 +23,16 @@ in the reclean_test fixtures); any other second argument errors
 rather than being silently ignored, EOF counts as n, and the default
 all-or-nothing mode is byte-identical to before. The import strip
 also changed shape under the hood: approved lines are removed in one
-exact whole-line pass (`grep -vxFf` on the lines the audit collected)
-instead of the one-shot sed, which is what makes a per-line decline
-possible without pattern-rebuilding.
+exact whole-line pass (`grep -vxFf` on the lines the audit collected,
+written back through `cat >` so justfile keeps its file mode, where a
+temp-file `mv` would apply the umask default) instead of the one-shot
+sed, which is what makes a per-line decline possible without
+pattern-rebuilding. Identical duplicate import lines are collected
+once - the strip removes every copy of a line, so a per-copy prompt
+could credit a declined copy as skipped after an approved identical
+sibling had already removed it - and a dash-prefixed first argument
+(a reach for flag-style options that do not exist) gets a hint
+pointing at `each` instead of a bare file-not-found.
 
 **Leading-slash vendored patterns read as vendored (#492).** Both
 vendored-attribute checks - reclean's Audit 3 and

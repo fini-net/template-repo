@@ -16,10 +16,15 @@
 # insufficient and upgraded; negated vendored lines
 # (-linguist-vendored, linguist-vendored=false) do not read as
 # vendored; a leading-slash /.just/** vendored line reads as vendored
-# (#492) and a y-fix appends no duplicate; the `each` token prompts
+# (#492) and a y-fix appends no duplicate; a /.just/* line lands in
+# the single-star insufficiency branch and is upgraded to the
+# canonical ** form; the `each` token prompts
 # per finding (all-yes fixes everything, a selective n keeps just
-# that finding, all-no leaves everything as-is); an unknown second
-# argument errors instead of being silently ignored; a dangling
+# that finding, all-no leaves everything as-is, EOF after some
+# answers skips the rest); an unknown second
+# argument errors instead of being silently ignored; identical
+# duplicate import lines are one finding whose strip removes every
+# copy; a dangling
 # symlink at a cleaned path is reported and
 # removed without following the link; an entry resolving through a
 # symlinked parent directory is declined; manifest entries outside
@@ -185,6 +190,7 @@ EOF
 # SUPPORT.md shaped per arguments:
 #   $4 attr: "plain" (no vendored line), "double-star" (** present),
 #            "single-star" (* present), "leading-slash" (/.just/**),
+#            "leading-slash-single-star" (/.just/*),
 #            "negated" (lines that un-vendor the tree)
 #   $5 support: "stale" (template URLs) or "repointed"
 #   $6 imports: "stale" (leftover import? lines) or "clean"
@@ -239,6 +245,11 @@ EOF
 		# already contains a slash, and is a common spelling in the
 		# wild (#492)
 		printf '* text=auto\n/.just/** linguist-vendored\n' >"$ws/.gitattributes"
+		;;
+	leading-slash-single-star)
+		# The same fnmatch insufficiency as single-star, spelled
+		# with a leading slash (#492)
+		printf '* text=auto\n/.just/* linguist-vendored\n' >"$ws/.gitattributes"
 		;;
 	negated)
 		# Lines that un-set or refuse the attribute must not read as
@@ -521,6 +532,92 @@ test_each_mode_all_no() {
 	rm -rf "$ws"
 }
 
+# Identical duplicate import lines are one finding, because the strip
+# removes every copy of a line: collecting per copy would let an
+# approved first copy silently remove a declined second copy while
+# crediting it as skipped. Declining keeps every copy; approving
+# removes every copy.
+test_duplicate_import_deduped() {
+	local ws out rc=0 problems=""
+	local label="duplicate import lines: one finding, one prompt, all copies together"
+
+	ws=$(mktemp -d -t reclean_dupimport.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean
+	cat >"$ws/justfile" <<'EOF'
+import '.just/template-sync.just'
+import? '.just/testing.just'
+import? '.just/testing.just'
+EOF
+
+	out=$(run_reclean "$ws" "n" "manifest.json each") || rc=$?
+
+	[[ $rc -eq 1 ]] || problems+="decline exit code $rc (want 1); "
+	grep -q "Found 1 issue(s)" <<<"$out" \
+		|| problems+="duplicate lines counted as separate findings; "
+	[[ $(grep -c "import.*testing\.just" "$ws/justfile") -eq 2 ]] \
+		|| problems+="declined copies did not all survive; "
+	grep -q "1 finding(s) left as-is" <<<"$out" \
+		|| problems+="skipped summary missing or double-counted; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+
+	ws=$(mktemp -d -t reclean_dupimport2.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean
+	cat >"$ws/justfile" <<'EOF'
+import '.just/template-sync.just'
+import? '.just/testing.just'
+import? '.just/testing.just'
+EOF
+	problems=""
+	rc=0
+	out=$(run_reclean "$ws" "y" "manifest.json each") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="approve exit code $rc (want 0); "
+	if grep -q "import.*testing\.just" "$ws/justfile"; then
+		problems+="a copy survived the approved strip; "
+	fi
+	grep -q "import '.just/template-sync.just'" "$ws/justfile" \
+		|| problems+="the user's own import was stripped; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# An exhausted stdin mid-prompts counts as n for the remaining
+# findings: the answered ones are fixed, the rest are left as-is and
+# reported.
+test_each_mode_eof_is_no() {
+	local ws out rc=0 problems=""
+	local label="each-mode: EOF after the first answers skips the remaining findings"
+
+	ws=$(mktemp -d -t reclean_eacheof.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		plain stale stale
+	seed_debris "$ws"
+
+	# Answers for the first two findings only; the other eight reads
+	# hit EOF and count as n
+	out=$(run_reclean "$ws" $'y\ny' "manifest.json each") || rc=$?
+
+	[[ $rc -eq 1 ]] || problems+="exit code $rc (want 1); "
+	[[ ! -e "$ws/.just/CHECKSUMS.json" ]] \
+		|| problems+=".just/CHECKSUMS.json left behind; "
+	[[ ! -e "$ws/.just/testing.just" ]] \
+		|| problems+=".just/testing.just left behind; "
+	[[ -d "$ws/.just/test" ]] \
+		|| problems+=".just/test was removed despite EOF; "
+	[[ -e "$ws/codecov.yml" ]] \
+		|| problems+="codecov.yml was removed despite EOF; "
+	grep -q "8 finding(s) left as-is" <<<"$out" \
+		|| problems+="skipped summary missing; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 # A single-star .just/* vendored line is insufficient (fnmatch does
 # not cross into .just/lib/), so reclean flags it and the fix appends
 # the ** form alongside.
@@ -642,6 +739,32 @@ test_leading_slash_vendored_no_duplicate() {
 	if grep -q "marked .just/\*\* linguist-vendored in .gitattributes" <<<"$out"; then
 		problems+="a duplicate vendored line was appended; "
 	fi
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# A leading-slash single-star line (/.just/*, #492) carries the same
+# fnmatch insufficiency as .just/*: flagged, and the fix appends the
+# canonical slash-less ** form alongside it.
+test_leading_slash_single_star_upgraded() {
+	local ws out rc=0 problems=""
+	local label="leading-slash single-star vendored line flagged and upgraded"
+
+	ws=$(mktemp -d -t reclean_slashstar.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		leading-slash-single-star repointed clean
+
+	out=$(run_reclean "$ws" "y") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "misses .just/lib/" <<<"$out" \
+		|| problems+="insufficiency message missing; "
+	if grep -q "not marked linguist-vendored" <<<"$out"; then
+		problems+="leading-slash single-star read as fully unvendored; "
+	fi
+	grep -qE '^[[:space:]]*\.just/\*\*[[:space:]]+linguist-vendored' "$ws/.gitattributes" \
+		|| problems+="canonical .just/** line not appended; "
 
 	report_case "$label" "$problems" "$out"
 	rm -rf "$ws"
@@ -900,6 +1023,24 @@ test_unknown_option_errors() {
 
 	report_case "$label" "$problems" "$out"
 	rm -rf "$ws"
+
+	# A dash-prefixed argument is someone reaching for a flag-style
+	# option that does not exist - the error hints at `each`
+	ws=$(mktemp -d -t reclean_dasheach.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean
+	problems=""
+	rc=0
+	out=$(run_reclean "$ws" "" "--each") || rc=$?
+
+	[[ $rc -eq 1 ]] || problems+="exit code $rc (want 1); "
+	grep -q "manifest file not found: --each" <<<"$out" \
+		|| problems+="dash-arg error message missing; "
+	grep -q "dash-style options do not exist" <<<"$out" \
+		|| problems+="dash-arg hint missing; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
 }
 
 main() {
@@ -915,10 +1056,13 @@ main() {
 		test_each_mode_all_yes
 		test_each_mode_selective
 		test_each_mode_all_no
+		test_each_mode_eof_is_no
+		test_duplicate_import_deduped
 		test_single_star_upgraded
 		test_negated_vendored_lines_flagged
 		test_leading_slash_vendored_clean
 		test_leading_slash_vendored_no_duplicate
+		test_leading_slash_single_star_upgraded
 		test_directory_outside_allowlist_untouched
 		test_comment_mentioning_template_proceeds
 		test_dangling_symlink_removed

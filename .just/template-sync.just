@@ -287,6 +287,12 @@ reclean manifest='' each='':
         # is identical either way
         if [[ ! -f "$MANIFEST_ARG" ]]; then
             echo "{{RED}}Error: manifest file not found: $MANIFEST_ARG{{NORMAL}}"
+            # A dash-prefixed argument is someone reaching for a
+            # flag-style option that does not exist - say so instead
+            # of leaving a bare file-not-found
+            if [[ "$MANIFEST_ARG" == -* ]]; then
+                echo "{{YELLOW}}(dash-style options do not exist - the only option is the literal token 'each'){{NORMAL}}"
+            fi
             exit 1
         fi
         MANIFEST_SOURCE="$MANIFEST_ARG"
@@ -401,14 +407,18 @@ reclean manifest='' each='':
     # performs, down to the same anchored, quoted pattern: just
     # import paths are quoted string literals, so requiring the
     # quotes keeps a user's own `import 'my-testing.just'` and
-    # trailing-comment mentions of the template path out of the audit
+    # trailing-comment mentions of the template path out of the
+    # audit. Identical duplicate lines are one finding (first
+    # occurrence, awk '!seen[$0]++'): the strip removes every copy of
+    # a line, so collecting per copy would let an approved first copy
+    # remove a declined second copy while crediting it as skipped
     leftover_imports=""
     if [[ -f justfile ]]; then
         while IFS= read -r line; do
             echo "  {{YELLOW}}⚠{{NORMAL}} justfile: $line (clean_template should have stripped it)"
             leftover_imports+="$line"$'\n'
             ((findings += 1))
-        done < <(grep -E "^[[:space:]]*import\??[[:space:]]+['\"]\.just/(testing|clean-template)\.just['\"]" justfile 2>/dev/null)
+        done < <(grep -E "^[[:space:]]*import\??[[:space:]]+['\"]\.just/(testing|clean-template)\.just['\"]" justfile 2>/dev/null | awk '!seen[$0]++')
     fi
 
     # --- Audit 3: .just/** linguist-vendored in .gitattributes ---
@@ -591,7 +601,12 @@ reclean manifest='' each='':
                 echo "  {{RED}}✗{{NORMAL}} could not strip stale template imports from justfile"
                 ((unfixed += 1))
             else
-                mv justfile.tmp justfile
+                # cat > writes through justfile's inode, preserving
+                # its file mode; mv would apply the umask default to
+                # the fresh temp file (the sed -i this replaced kept
+                # the mode too)
+                cat justfile.tmp > justfile
+                rm -f justfile.tmp
                 echo "  {{GREEN}}✓{{NORMAL}} stripped stale template imports from justfile"
                 ((fixed += 1))
             fi
