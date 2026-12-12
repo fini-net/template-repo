@@ -13,6 +13,9 @@
 #   - _clean_repo_toml must repoint [urls], seed a placeholder topic via
 #     the gh API when GitHub has none, sync real metadata, and tolerate a
 #     failed sync (e.g. a brand-new repo with no GitHub description)
+#   - _clean_gitattributes must mark .just/** linguist-vendored,
+#     idempotently, and must credit a leading-slash /.just/** line
+#     (#492) instead of appending a duplicate
 #   - clean_template must run its whole sub-recipe chain in order and
 #     produce the clean end state (end-to-end smoke test)
 #
@@ -607,6 +610,32 @@ test_clean_gitattributes_appends() {
 	rm -rf "$ws"
 }
 
+# A vendored line written with a leading slash (/.just/**, #492) is
+# directory-anchored exactly like .just/**, so _clean_gitattributes
+# must read it as already marked and append no duplicate.
+test_clean_gitattributes_leading_slash() {
+	local ws out count rc=0 problems=""
+	local label="_clean_gitattributes credits a leading-slash vendored line"
+
+	ws=$(mktemp -d -t repo_urls_slash.XXXXXX)
+	build_clean_workspace "clean_stale_urls.toml" \
+		'git@github.com:other-org/derived-repo.git' "$ws"
+	printf '* text=auto\n/.just/** linguist-vendored\n' >"$ws/.gitattributes"
+
+	out=$(run_recipe "$ws" _clean_gitattributes \
+		"fixture description" '["fixture-topic"]') || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	grep -q "already marked linguist-vendored" <<<"$out" \
+		|| problems+="already-marked message missing; "
+	count=$(grep -cE '^[[:space:]]*/?\.just/\*\*[[:space:]]+linguist-vendored([[:space:]]|$)' "$ws/.gitattributes")
+	[[ "$count" -eq 1 ]] \
+		|| problems+="vendored line appears $count times (want 1); "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 # The full clean_template chain, end to end, in the derived-repo
 # workspace shape: every sub-recipe runs in dependency order
 # (_clean_readme → _clean_support → _clean_repo_toml →
@@ -703,6 +732,7 @@ main() {
 		test_clean_support_repoints
 		test_clean_support_skips_missing
 		test_clean_gitattributes_appends
+		test_clean_gitattributes_leading_slash
 		test_clean_template_end_to_end
 	else
 		echo -e "${YELLOW}Skipping recipe-mode tests (need just, cue, and jq on PATH)${NORMAL}"

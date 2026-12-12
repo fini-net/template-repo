@@ -120,8 +120,9 @@ compliance_test:
     fi
 
 # test the reclean audit: cleaned-file detection, stale import lines,
-# the linguist-vendored attribute check, the SUPPORT.md sweep (#466),
-# the y/N fix and refusal paths, and the validate_cleaned_path charter
+# the linguist-vendored attribute check (leading-slash lines included,
+# #492), the SUPPORT.md sweep (#466), the y/N fix and refusal paths,
+# the per-finding `each` mode, and the validate_cleaned_path charter
 # (a hostile manifest entry must never be touched) - driven through
 # the real reclean recipe in fixture workspaces
 [group('Testing/Automation')]
