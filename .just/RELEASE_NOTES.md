@@ -10,6 +10,9 @@ carry the implementation details and review history.
 
 ### v12.1 - manifest dedupes same-version entries; hooks_install downloads a missing hook (#493) (2026-12-11)
 
+- Fixes issue [#493](https://github.com/fini-net/template-repo/issues/493)
+- **Related PR:** [#496](https://github.com/fini-net/template-repo/pull/496)
+
 - **`just hooks_install` works in derived repos (#493).** Template sync only
   carries `.just/`, so derived repos never got `.githooks/pre-commit`, and the
   recipe told you to re-checkout the repo, which couldn't help. It now downloads
@@ -25,6 +28,9 @@ carry the implementation details and review history.
 
 ### v12.0 - reclean prompts per finding; leading-slash vendored patterns (#492) (2026-12-11)
 
+- Fixes issue [#492](https://github.com/fini-net/template-repo/issues/492)
+- **Related PR:** [#494](https://github.com/fini-net/template-repo/pull/494)
+
 - **`just reclean each` asks one y/N per finding.** The default is still a
   single all-or-nothing prompt. With `each`, you're asked about every file,
   stale import line, vendored attribute, and SUPPORT.md repoint separately, so
@@ -37,6 +43,9 @@ carry the implementation details and review history.
   attribute as missing, and a fix appended a redundant duplicate line.
 
 ### v11.9 - clean_template hardening: reclean audit, generator removal, SUPPORT.md repoint (2026-12-07)
+
+- Fixes issues [#465](https://github.com/fini-net/template-repo/issues/465) and [#466](https://github.com/fini-net/template-repo/issues/466)
+- **Related PR:** [#489](https://github.com/fini-net/template-repo/pull/489)
 
 - **New `just reclean`** audits a derived repo for anything `clean_template`
   should have removed or fixed, including debris from forks made before this
@@ -60,6 +69,8 @@ carry the implementation details and review history.
 
 ### v11.8 - SC2337: `grep -q` no longer fed by pipes (2026-12-07)
 
+- **Related PR:** [#488](https://github.com/fini-net/template-repo/pull/488)
+
 - Fixed the race shellcheck 0.12.0 flags as
   [SC2337](https://www.shellcheck.net/wiki/SC2337): under `pipefail`, a pipeline
   ending in `grep -q` can report failure even when grep matched. The most
@@ -70,6 +81,8 @@ carry the implementation details and review history.
   automatically forces a full re-lint.
 
 ### v11.7 - pre-commit shellcheck hook with a fingerprint stamp so the PR-time lint never reruns (2026-12-02)
+
+- **Related PR:** [#483](https://github.com/fini-net/template-repo/pull/483)
 
 - **New `just hooks_install` / `just hooks_uninstall`.** Install points
   `core.hooksPath` at the tracked `.githooks/` directory, so the pre-commit hook
@@ -97,6 +110,8 @@ carry the implementation details and review history.
 
 ### v11.6 - `just coverage`: kcov recipe, Codecov OIDC upload, template-only cleanup integration (2026-11-28)
 
+- **Related PR:** [#476](https://github.com/fini-net/template-repo/pull/476)
+
 - **New `just coverage`** runs every `.just/lib/*_test.sh` suite under kcov and
   writes one merged Cobertura report to `.cache/coverage/cobertura.xml`. It
   needs kcov and bash 4.2+ on PATH (on macOS, `brew install bash`), and a
@@ -109,6 +124,7 @@ carry the implementation details and review history.
 ### v11.5 - BASH_EXEC green in derived repos: common.sh ships executable, syncs stop stripping the bit (2026-11-14)
 
 - Fixes issue [#449](https://github.com/fini-net/template-repo/issues/449)
+- **Related PR:** [#463](https://github.com/fini-net/template-repo/pull/463)
 
 `common.sh` now ships executable, and `update_from_template` no longer skips the
 `chmod +x` when it downloads it. This stops super-linter v9's `BASH_EXEC` check
@@ -118,6 +134,7 @@ executes `common.sh` directly.
 ### v11.4 - scorecard Pinned-Dependencies 10/10: pinned npm fallback, actionlint download+verify in one step (2026-11-14)
 
 - Fixes issue [#447](https://github.com/fini-net/template-repo/issues/447)
+- **Related PR:** [#462](https://github.com/fini-net/template-repo/pull/462)
 
 - `install-prerequisites.sh`'s npm fallback for markdownlint-cli2 (used when
   brew fails) installs from a commit-pinned git URL, the only form Scorecard
@@ -129,12 +146,17 @@ executes `common.sh` directly.
 
 ### v11.3 - clean_template removes fork-time debris: CHECKSUMS.json, RELEASE_NOTES.md (2026-11-14)
 
+- Fixes issue [#448](https://github.com/fini-net/template-repo/issues/448)
+- **Related PR:** [#461](https://github.com/fini-net/template-repo/pull/461)
+
 `clean_template` now removes `.just/CHECKSUMS.json` and `.just/RELEASE_NOTES.md`
 (#448). Derived repos never read either one (sync always fetches the remote
 manifest), and both were frozen snapshots of template history.
 `update_from_template` never brings them back.
 
 ### v11.2 - shellcheck clean across .just/lib: glob dedupe match, mktemp exit propagation, fixture-pin drift guard (2026-11-04)
+
+- **Related PR:** [#443](https://github.com/fini-net/template-repo/pull/443)
 
 `shellcheck .just/lib/*.sh` now runs clean. The one real fix:
 `template_update.sh` no longer ignores a failed `mktemp` (SC2155). The rest is
@@ -144,6 +166,7 @@ idiom cleanup and documented `SC2016` disables, with no behavior change.
 
 - **Review:** [homebrew-chicks
   #120](https://github.com/chicks-net/homebrew-chicks/pull/120)
+- **Related PR:** [#442](https://github.com/fini-net/template-repo/pull/442)
 
 - The `shellcheck` recipe's cleanup trap expands the temp path when it fires, so
   a `TMPDIR` containing a space no longer leaves temp files behind.
