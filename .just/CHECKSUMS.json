@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-11T23:59:34Z",
+  "generated_at": "2026-12-12T00:34:36Z",
   "template_repo": "https://github.com/fini-net/template-repo",
   "files": {
     ".just/claude.just": {"versions": [
@@ -46,11 +46,19 @@
 ]},
     ".just/clean-template.just": {"versions": [
         {
-          "checksum": "2b427e67e845bfe19654c44f29d4973379bc06ffed7414a72d16ac92edeb3e2f",
-          "commit": "7aae0d47d0446c988f5da89aa85a6c66f55948d7",
-          "date": "2026-12-11T15:53:33-08:00",
-          "version": "v12.0",
+          "checksum": "57ee780f7029315c1678c95666ccbe7e0cf4b88141e0f08cc59ec3523568ae45",
+          "commit": "9847b8f51c8b529ded6a327e27efc3b7c0cbe108",
+          "date": "2026-12-11T16:34:30-08:00",
+          "version": "v12.1",
           "is_latest": true
+        }
+,
+        {
+          "checksum": "2b427e67e845bfe19654c44f29d4973379bc06ffed7414a72d16ac92edeb3e2f",
+          "commit": "b60e5b14b0c988ed829132f509b90c78f337fadc",
+          "date": "2026-12-11T16:02:33-08:00",
+          "version": "v12.0",
+          "is_latest": false
         }
 ,
         {
@@ -490,11 +498,19 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
-          "checksum": "af3c491f3e17af8710403ab9c3287ba58e93850ffcf2641d421778e8fd42073a",
-          "commit": "7aae0d47d0446c988f5da89aa85a6c66f55948d7",
-          "date": "2026-12-11T15:53:33-08:00",
-          "version": "v12.0",
+          "checksum": "dc059a92b74e76b59b110d283c03dc0bd56636c042199ba2700882d9823f7caf",
+          "commit": "9847b8f51c8b529ded6a327e27efc3b7c0cbe108",
+          "date": "2026-12-11T16:34:30-08:00",
+          "version": "v12.1",
           "is_latest": true
+        }
+,
+        {
+          "checksum": "af3c491f3e17af8710403ab9c3287ba58e93850ffcf2641d421778e8fd42073a",
+          "commit": "b60e5b14b0c988ed829132f509b90c78f337fadc",
+          "date": "2026-12-11T16:02:33-08:00",
+          "version": "v12.0",
+          "is_latest": false
         }
 ,
         {
@@ -1243,11 +1259,19 @@
 ]},
     ".just/hooks.just": {"versions": [
         {
+          "checksum": "b65d513b2ed4f46d257652d95c3a5215719b23d266ca28f209520827b8cf93c3",
+          "commit": "9847b8f51c8b529ded6a327e27efc3b7c0cbe108",
+          "date": "2026-12-11T16:34:30-08:00",
+          "version": "v12.1",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "1274e97dc4660071fe02e71d1a1413a11547974772846652df4a456a60088542",
           "commit": "8400c200aecc56190c468f032c952f2c69bab8a8",
           "date": "2026-12-02T17:11:04-08:00",
           "version": "v11.7",
-          "is_latest": true
+          "is_latest": false
         }
 ]},
     ".just/pr-hook.just": {"versions": [
@@ -1408,18 +1432,10 @@
     ".just/template-sync.just": {"versions": [
         {
           "checksum": "386aaa708f1eb00fb2e7b11620bd716a00078fdae00383494a84728d84a3112d",
-          "commit": "be671e9a3609d2531f2e41908c6731a28e52b3f1",
-          "date": "2026-12-11T15:59:31-08:00",
+          "commit": "b60e5b14b0c988ed829132f509b90c78f337fadc",
+          "date": "2026-12-11T16:02:33-08:00",
           "version": "v12.0",
           "is_latest": true
-        }
-,
-        {
-          "checksum": "ef429d070bca997a664a10b5ad783585912ffd24fd4db5944a12df7483c568f4",
-          "commit": "7aae0d47d0446c988f5da89aa85a6c66f55948d7",
-          "date": "2026-12-11T15:53:33-08:00",
-          "version": "v12.0",
-          "is_latest": false
         }
 ,
         {
@@ -1504,11 +1520,19 @@
 ]},
     ".just/testing.just": {"versions": [
         {
-          "checksum": "7d9f12f479683cf2db2551c9c792598bfe8eaef4b862d7868b7f1629aaa00ca7",
-          "commit": "7aae0d47d0446c988f5da89aa85a6c66f55948d7",
-          "date": "2026-12-11T15:53:33-08:00",
-          "version": "v12.0",
+          "checksum": "f87002bca536454a1afb36162c9934a28f709ebf43d85e274e1395c306fe2744",
+          "commit": "9847b8f51c8b529ded6a327e27efc3b7c0cbe108",
+          "date": "2026-12-11T16:34:30-08:00",
+          "version": "v12.1",
           "is_latest": true
+        }
+,
+        {
+          "checksum": "7d9f12f479683cf2db2551c9c792598bfe8eaef4b862d7868b7f1629aaa00ca7",
+          "commit": "b60e5b14b0c988ed829132f509b90c78f337fadc",
+          "date": "2026-12-11T16:02:33-08:00",
+          "version": "v12.0",
+          "is_latest": false
         }
 ,
         {
@@ -1766,11 +1790,19 @@
 ]},
     ".just/lib/generate_checksums.sh": {"versions": [
         {
+          "checksum": "e67079a6b774e1d279b3a8bed818422a1d6e7d3468790daeb64bca6b39c34a64",
+          "commit": "9847b8f51c8b529ded6a327e27efc3b7c0cbe108",
+          "date": "2026-12-11T16:34:30-08:00",
+          "version": "v12.1",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "d5072de28eff0bba86bd32ccbb5f0453ec50b484fa9be4331fdad6a1411619af",
           "commit": "97ef53a06f12f01d4b1ec081db0770cc9c2bd808",
           "date": "2026-12-07T14:05:34-08:00",
           "version": "v11.9",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1901,6 +1933,15 @@
           "is_latest": false
         }
 ]},
+    ".just/lib/hooks_test.sh": {"versions": [
+        {
+          "checksum": "af82badf35c30811f5c4a88522a5cdab1f806f0394e41d7714315fb8fb954998",
+          "commit": "9847b8f51c8b529ded6a327e27efc3b7c0cbe108",
+          "date": "2026-12-11T16:34:30-08:00",
+          "version": "v12.1",
+          "is_latest": true
+        }
+]},
     ".just/lib/install-prerequisites.sh": {"versions": [
         {
           "checksum": "c97486209ba5da9f38886a4d830b09d0d833a9d7789f8a9a45e07f462e6aa0a4",
@@ -1994,18 +2035,10 @@
     ".just/lib/reclean_test.sh": {"versions": [
         {
           "checksum": "6e636406103b042f7d9c769db0a51f2b6773488337b0b29d0c6aa31e232af265",
-          "commit": "be671e9a3609d2531f2e41908c6731a28e52b3f1",
-          "date": "2026-12-11T15:59:31-08:00",
+          "commit": "b60e5b14b0c988ed829132f509b90c78f337fadc",
+          "date": "2026-12-11T16:02:33-08:00",
           "version": "v12.0",
           "is_latest": true
-        }
-,
-        {
-          "checksum": "0ec7a9c3bef1534b58ef22c254bf8e8f9e0674d04cf4a46f530a90037684c15d",
-          "commit": "7aae0d47d0446c988f5da89aa85a6c66f55948d7",
-          "date": "2026-12-11T15:53:33-08:00",
-          "version": "v12.0",
-          "is_latest": false
         }
 ,
         {
@@ -2044,8 +2077,8 @@
     ".just/lib/repo_urls_test.sh": {"versions": [
         {
           "checksum": "00a2303e1566821aade0111b4c7c9a7de2c1747f50e38f4ebc39a15068345f91",
-          "commit": "7aae0d47d0446c988f5da89aa85a6c66f55948d7",
-          "date": "2026-12-11T15:53:33-08:00",
+          "commit": "b60e5b14b0c988ed829132f509b90c78f337fadc",
+          "date": "2026-12-11T16:02:33-08:00",
           "version": "v12.0",
           "is_latest": true
         }
@@ -2103,11 +2136,19 @@
 ]},
     ".just/lib/template_sync_test.sh": {"versions": [
         {
+          "checksum": "86bf2e3afa66c5c3705cca9615d505e13102f492ae78ebbc93162e6a41d00591",
+          "commit": "9847b8f51c8b529ded6a327e27efc3b7c0cbe108",
+          "date": "2026-12-11T16:34:30-08:00",
+          "version": "v12.1",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "51dffed55e27596f107d9407cce13fc41f6c478f8df3cff121ef4aa0994df091",
           "commit": "212fa2193e6b161644da0f916fbd337018735418",
           "date": "2026-11-04T13:42:13-08:00",
           "version": "v11.2",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -2346,6 +2387,7 @@
     ".just/lib/repo_toml_stub_test.sh",
     ".just/lib/compliance_test.sh",
     ".just/lib/shellcheck_stamp_test.sh",
+    ".just/lib/hooks_test.sh",
     ".just/lib/generate_checksums.sh",
     ".just/lib/reclean_test.sh",
     ".just/test",
