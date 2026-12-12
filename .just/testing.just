@@ -157,6 +157,26 @@ shellcheck_stamp_test:
         exit 1
     fi
 
+# test the hooks_install provisioning path (#493): a derived repo has
+# hooks.just but no .githooks/, so the recipe must download the hook
+# from template-repo main - cleanly, leaving nothing behind on failure
+# - and must never fetch when the hook exists or when a refusing guard
+# fires first. Drives the real recipe in scratch workspaces with curl
+# intercepted through a PATH shim (the wait_for_copilot_test precedent)
+[group('Testing/Automation')]
+hooks_test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    echo "{{BLUE}}Testing hooks_install provisioning...{{NORMAL}}"
+
+    if .just/lib/hooks_test.sh; then
+        echo "{{GREEN}}All hooks provisioning tests passed!{{NORMAL}}"
+    else
+        echo "{{RED}}Some hooks provisioning tests failed{{NORMAL}}"
+        exit 1
+    fi
+
 # run every test suite under kcov and merge into one report, scoped to
 # the production scripts the just recipes drive (the recipe bodies in
 # .just/*.just shell out to these; just itself executes recipe bodies
