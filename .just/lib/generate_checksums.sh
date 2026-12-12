@@ -37,6 +37,7 @@ CLEANED_FILES=(
 	".just/lib/repo_toml_stub_test.sh"
 	".just/lib/compliance_test.sh"
 	".just/lib/shellcheck_stamp_test.sh"
+	".just/lib/hooks_test.sh"
 	".just/lib/generate_checksums.sh"
 	".just/lib/reclean_test.sh"
 	".just/test"
@@ -182,6 +183,7 @@ for filepath in "${all_files[@]}"; do
 
 	# Get all commits that touched this file, newest first
 	seen_checksums=""
+	seen_versions=""
 	first_version=true
 	first_commit=true
 
@@ -198,10 +200,30 @@ for filepath in "${all_files[@]}"; do
 			fi
 			seen_checksums="$seen_checksums $checksum"
 
-			# Extract version from commit subject (e.g., "v5.1" or "[just] v5.1")
+			# Extract version from commit subject (e.g., "v5.1" or
+			# "[just] v5.1")
 			version=""
 			if [[ "$commit_subject" =~ v[0-9]+\.[0-9]+ ]]; then
 				version="${BASH_REMATCH[0]}"
+			fi
+
+			# Skip older states of a version already recorded: the
+			# walk is newest-first, so the first entry per vX.Y is
+			# that version's FINAL state. Review fixes folded into
+			# an open PR reuse the same vX.Y token (one bump per
+			# PR), and each distinct intermediate state would
+			# otherwise mint another manifest entry with a
+			# duplicate version number. The dropped states live
+			# only on the feature branch - squash merges never land
+			# them on main - so no derived repo can ever hold them,
+			# and the checksum was recorded above so identical
+			# content further down the history still dedupes.
+			# Commits without a vX.Y token are unaffected.
+			if [[ -n "$version" && " $seen_versions " == *" $version "* ]]; then
+				continue
+			fi
+			if [[ -n "$version" ]]; then
+				seen_versions="$seen_versions $version"
 			fi
 
 			# Add comma before all but first version

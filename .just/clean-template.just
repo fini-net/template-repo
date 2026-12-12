@@ -319,6 +319,14 @@ _remove_template_files: _on_a_branch
         rm -f ".just/lib/shellcheck_stamp_test.sh"
     fi
 
+    # Remove the hooks_install provisioning harness (the hooks recipes
+    # themselves stay - they are derived-repo tools, and the download
+    # path they gained in #493 is exactly for derived repos)
+    if [[ -f ".just/lib/hooks_test.sh" ]]; then
+        echo "Removing .just/lib/hooks_test.sh"
+        rm -f ".just/lib/hooks_test.sh"
+    fi
+
     # Remove the template-only manifest generator - it walks
     # template-repo's git history, which derived repos don't have, so
     # forcing it there would mint a bogus local CHECKSUMS.json (undoing

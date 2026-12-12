@@ -4,6 +4,55 @@ This file tracks the evolution of the Git/GitHub workflow automation module.
 
 ## December 2026
 
+### v12.1 - manifest dedupes same-version entries; hooks_install downloads a missing hook (#493) (2026-12-11)
+
+**The manifest now keeps one entry per version, not one per commit.**
+Review fixes folded into an open PR carry the same `gh-process vX.Y`
+token as the change they fix (one bump per PR), and the generator
+walked every commit in a file's history - so each review round that
+touched a `.just/*` file minted another CHECKSUMS.json entry with a
+duplicate version number. The shipped v12.0 manifest carried two
+`v12.0` entries for `.just/template-sync.just` (commits six minutes
+apart on the same branch), and the growing duplicate rows kept
+drawing review flags. The walk is newest-first, so the generator now
+skips any commit whose `vX.Y` token it has already recorded for that
+file: the surviving entry is the version's FINAL state, exactly what
+`update_from_template` should deliver. The dropped states are
+branch-only intermediates that squash merges never land on main, so
+no derived repo can ever hold them, and regeneration collapses
+duplicates already in the manifest - this bump's own regenerate
+commit heals the v12.0 pair. Tokenless commits keep checksum-only
+dedupe, and a newer tokenless commit never shadows an older tokened
+entry. New `dedupe_selftest` cases in `template_sync_test` drive the
+real generator through all four shapes in scratch sandboxes.
+
+**`just hooks_install` now downloads the hook when it is missing (#493).**
+Derived repos receive `.just/` through `update_from_template` but
+never `.githooks/` - the sync charter covers only the `.just/` tree -
+so a repo that adopted the recipes had `hooks.just` with no hook to
+install, and the recipe bailed with "Re-checkout the repo" advice
+that could not work there. When `.githooks/pre-commit` is missing,
+the recipe now fetches it from template-repo main with the same
+`curl -sSL -f` pattern the sync uses - the same trust model, since
+`update_from_template` already writes template-controlled files into
+`.just/` that the recipes then execute. The download lands in
+`.githooks/pre-commit.download-tmp` and only a complete, non-empty
+body is chmod'd and moved into place, so a failed fetch never leaves
+a truncated or empty hook behind. The output reminds the user to
+`git add .githooks/pre-commit` (the file is untracked until
+committed; deleting it and re-running re-fetches current main). A
+present-but-not-executable hook is chmod'd, never overwritten; a
+directory at the hook path is named explicitly instead of letting the
+download crash obscurely; the foreign-`core.hooksPath` clobber guard
+runs before any fetch, so nothing is downloaded into a repo the
+recipe is about to refuse; and the dead "Re-checkout" advice is gone.
+New `.just/lib/hooks_test.sh` drives the real recipe in scratch
+workspaces with a mock curl (the `wait_for_copilot_test` shim
+precedent): the missing-hook download, failed and empty downloads,
+the chmod-only path, and the no-fetch guards, with a `just hooks_test`
+recipe. The harness is template-only, listed in CLEANED_FILES and
+removed by clean_template like every other `*_test.sh`.
+
 ### v12.0 - reclean prompts per finding; leading-slash vendored patterns (#492) (2026-12-11)
 
 **`just reclean each` asks one y/N per finding.** The audit's single
