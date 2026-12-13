@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Test suite for the compliance_check OpenSSF heuristics (#373/#380).
+# Test suite for the compliance_check OpenSSF heuristics (#373/#380)
+# and the VEX document check (#499).
 #
-# The portable word-boundary regexes and the media/executable
-# classification are the two things that can regress invisibly: someone
-# "simplifies" a boundary back to GNU \b (silently literal under the
-# BSD grep macOS ships) or edits a classification pattern, and the only
-# visible symptom is subtly wrong informational output. So this suite
-# does not hardcode copies of the patterns - it extracts the live
-# pattern strings from .just/compliance.just and exercises them:
+# The portable word-boundary regexes, the media/executable
+# classification, and the VEX verdict are the things that can regress
+# invisibly: someone "simplifies" a boundary back to GNU \b (silently
+# literal under the BSD grep macOS ships), edits a classification
+# pattern, or softens a verdict, and the only visible symptom is subtly
+# wrong informational output. So this suite does not hardcode copies of
+# the patterns - it extracts the live pattern strings from
+# .just/compliance.just and exercises them, and drives the real recipe
+# for the verdict:
 #
 #   - the CI-Tests test_cmds boundary: 'run: tox', 'jest', 'vitest',
 #     'just pr_body_test' match; 'majestic' and 'adjust testing' do not
@@ -24,12 +27,24 @@
 #     matching anchors to the `file` description after
 #     the first ':' rather than the whole line, with a word boundary
 #     required before each keyword
+#   - the VEX tooling boundary: 'openvex' and 'vexctl' with portable
+#     boundaries match (the vexctl install line, the generate script's
+#     output path, an artifact named openvex-document); a bare 'vex'
+#     does not, so neither 'pip install vex' nor an uppercase VEX step
+#     name counts as tooling
+#   - the VEX verdict, through the real compliance_check recipe in a
+#     scratch workspace with an offline gh shim: no document and no
+#     tooling is the yellow advisory, a vex/ directory or a
+#     vexctl/openvex workflow without a document is red, and a document
+#     at either accepted path is green - the document wins over the
+#     tooling
 #
-# Needs bash, grep, file, git. Without `file` or `git` the
-# classification section is skipped rather than failed (the boundary
-# section always runs) - except in CI, where a missing tool fails the
-# suite rather than letting it pass vacuously (mirrors
-# repo_toml_stub_test.sh).
+# Needs bash, grep, file, git, plus just and jq for the VEX verdict
+# section. Without `file` or `git` the classification section is
+# skipped rather than failed, and without git, just, or jq so is the VEX
+# verdict section (the boundary section always runs) - except in CI,
+# where a missing tool fails the suite rather than letting it pass
+# vacuously (mirrors repo_toml_stub_test.sh).
 set -euo pipefail
 
 # Color codes
@@ -135,6 +150,21 @@ sudo
 - sudo' \
 	'run: sudo make install|sudo|- sudo|'
 
+# The VEX check counts openvex/vexctl as tooling, not the bare word: the
+# Python virtualenv tool 'vex' and an uppercase VEX step name must stay
+# out, or a workflow that merely uploads a document would read as red
+vex_pat=$(extract_pattern 'vex boundary' "grep -rlE '" 'vexctl' 'vexctl)([^a-zA-Z0-9_]|$)') ||
+	{ printf '  suite aborted: cannot proceed without the VEX tooling pattern\n' >&2; exit 1; }
+assert_matches 'vex tooling boundaries' "$vex_pat" \
+	'go install github.com/openvex/vexctl@latest
+name: openvex-document
+./vex/generate-vex.sh -o vex/openvex.json
+pip install vex
+- name: Upload VEX document
+myopenvex.json
+openvexample' \
+	'go install github.com/openvex/vexctl@latest|name: openvex-document|./vex/generate-vex.sh -o vex/openvex.json|'
+
 # Negative self-test for the terminal-token guard: a single quote
 # inside a recipe pattern truncates the extraction at that point; the
 # guard must turn that into a hard failure instead of silently
@@ -226,6 +256,121 @@ else
 	else
 		fail "large_blobs expected 1, got [$large_blobs]"
 	fi
+fi
+
+# ---- VEX verdict: the real compliance_check recipe in a scratch workspace ----
+# The VEX check has three verdicts - document, tooling with no document,
+# neither - and this repo only ever exercises the last one, so the green
+# and red branches would never run in CI without these fixtures.  The
+# real recipe runs from a copy of compliance.just in a scratch workspace
+# with an offline gh shim first on PATH (every gh call fails, which the
+# recipe tolerates by design), so nothing depends on network or auth.
+# A git repo is initialized because the recipe's git ls-files pipelines
+# abort it under set -euo pipefail outside one.  Like the classification
+# section, a missing tool skips this section outside CI and fails the
+# suite in CI.
+missing=""
+command -v git >/dev/null 2>&1 || missing="${missing:+$missing }git"
+command -v just >/dev/null 2>&1 || missing="${missing:+$missing }just"
+command -v jq >/dev/null 2>&1 || missing="${missing:+$missing }jq"
+if [[ -n "$missing" ]]; then
+	if [[ -n "${CI:-}" ]]; then
+		fail "VEX verdict section: missing tool(s): $missing (CI must not pass vacuously)"
+	else
+		echo -e "  ${YELLOW}SKIP${NORMAL}  VEX verdict section: missing tool(s): $missing, skipping (not CI)"
+	fi
+else
+	echo "VEX verdict (real compliance_check recipe, scratch workspace):"
+
+	# The classification scratch repo is finished; its EXIT trap slot now
+	# guards this section's workspace (one trap, one live temp dir)
+	if [[ -d "${scratch:-}" ]]; then
+		rm -rf "$scratch"
+	fi
+	vex_ws=$(mktemp -d "${TMPDIR:-/tmp}/compliance-vex-test.XXXXXX")
+	trap 'rm -rf "$vex_ws"' EXIT
+	mkdir -p "$vex_ws/.just" "$vex_ws/shims"
+	cp "$COMPLIANCE_JUST" "$vex_ws/.just/compliance.just"
+	printf '%s\n' "import '.just/compliance.just'" >"$vex_ws/justfile"
+	printf '%s\n' '#!/usr/bin/env bash' 'echo "compliance_test gh shim: offline" >&2' 'exit 1' >"$vex_ws/shims/gh"
+	chmod +x "$vex_ws/shims/gh"
+	(
+		cd "$vex_ws" || exit 1
+		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+			git -c init.defaultBranch=main init -q .
+		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+			git add -A
+	)
+
+	# vex_reset: back to a workspace with neither a document nor tooling
+	vex_reset() {
+		rm -rf "$vex_ws/vex" "$vex_ws/openvex.json" "$vex_ws/.github"
+	}
+
+	# vex_verdict <label> <wanted color code: 32 green, 31 red, 33 yellow>
+	# <wanted text glob, matched after the [vex] tag>
+	# Runs the real recipe in the workspace and checks its one [vex] line.
+	# The leading SGR sequence is reduced to its color code and the escapes
+	# are stripped from the text, so a verdict that changes color or loses
+	# a fact (the path found, which tooling) fails while the wording stays
+	# free to change.  A non-zero recipe exit, more or fewer than one [vex]
+	# line, or a color or text mismatch all fail.
+	vex_verdict() {
+		local label=$1 want_color=$2 want_text=$3
+		local out line color text count rc=0
+		out=$(cd "$vex_ws" && PATH="$vex_ws/shims:$PATH" \
+			GIT_CEILING_DIRECTORIES="$vex_ws" \
+			GIT_CONFIG_GLOBAL=/dev/null \
+			GIT_CONFIG_SYSTEM=/dev/null \
+			just compliance_check 2>/dev/null) || rc=$?
+		count=$(printf '%s\n' "$out" | grep -cF '[vex] ' || true)
+		line=$(printf '%s\n' "$out" | grep -F '[vex] ' | head -1 || true)
+		color=${line#*$'\033['}
+		color=${color%%m*}
+		color=${color##*;}
+		text=$(printf '%s' "$line" | sed $'s/\033\\[[0-9;]*m//g')
+		if [[ "$rc" -ne 0 ]]; then
+			fail "$label: compliance_check exited $rc; it is report-only and should exit 0"
+		elif [[ "$count" -ne 1 ]]; then
+			fail "$label: expected exactly one [vex] line, got $count"
+		elif [[ "$color" != "$want_color" ]]; then
+			fail "$label: expected color $want_color, got [$color] for [$text]"
+		elif [[ "$text" != "[vex] "$want_text ]]; then
+			fail "$label: expected text matching [$want_text], got [$text]"
+		else
+			pass "$label"
+		fi
+	}
+
+	vex_verdict 'no document and no tooling -> yellow advisory' 33 'No VEX document*'
+
+	mkdir -p "$vex_ws/vex"
+	printf '%s\n' '#!/bin/sh' >"$vex_ws/vex/generate-vex.sh"
+	vex_verdict 'vex/ script without a document -> red, names the directory' 31 'VEX tooling present (the vex/ directory)*'
+
+	vex_reset
+	mkdir -p "$vex_ws/.github/workflows"
+	printf '%s\n' 'name: VEX Generation' 'jobs:' '  scan:' '    runs-on: ubuntu-latest' \
+		'    steps:' '      - run: go install github.com/openvex/vexctl@latest' >"$vex_ws/.github/workflows/vex.yml"
+	vex_verdict 'workflow with vexctl but no document -> red, names the workflow' 31 'VEX tooling present (a workflow)*'
+
+	# the bare word is not tooling: a workflow that only handles a document
+	# (generated elsewhere), with nothing in the tree, stays an advisory
+	printf '%s\n' 'name: VEX Generation' 'jobs:' '  publish:' '    runs-on: ubuntu-latest' \
+		'    steps:' '      - name: Upload VEX document' '        run: ./publish.sh' >"$vex_ws/.github/workflows/vex.yml"
+	vex_verdict 'workflow naming only VEX -> yellow advisory, not red' 33 'No VEX document*'
+
+	vex_reset
+	mkdir -p "$vex_ws/vex"
+	printf '%s\n' '#!/bin/sh' >"$vex_ws/vex/generate-vex.sh"
+	printf '%s\n' '{}' >"$vex_ws/vex/openvex.json"
+	vex_verdict 'vex/openvex.json beside the script -> green, document wins' 32 'VEX document found (vex/openvex.json)*'
+
+	vex_reset
+	printf '%s\n' '{}' >"$vex_ws/openvex.json"
+	vex_verdict 'root openvex.json -> green' 32 'VEX document found (openvex.json)*'
+
+	rm -rf "$vex_ws"
 fi
 
 echo ""
