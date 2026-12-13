@@ -335,11 +335,15 @@ compliance_check:
     # format, https://openvex.dev).  Ships here because derived repos that
     # publish one hand-rolled this check inside this file; the edit matched
     # no template version, so update_from_template skipped the file on
-    # every sync (#499).  VM-04.02 allows N/A, so a repo with no VEX
+    # every sync (#499).  Tooling means a vex/ directory, whatever it
+    # holds, or a workflow that names openvex or vexctl anywhere in the
+    # file, comments included.  VM-04.02 allows N/A, so a repo with no
     # tooling gets an advisory rather than red; tooling with no document
-    # is red, since something was set up and nothing got committed.  Only
-    # these two paths count - a repo publishing its VEX elsewhere
-    # (release assets, a CSAF feed) reads the advisory as "not in this
+    # is red, since something was set up and nothing got committed.  That
+    # includes a workflow that generates the document and uploads it
+    # without committing it.  Only these two paths count, so a repo
+    # publishing its VEX elsewhere with no tooling in the tree (an
+    # outside generator, a CSAF feed) reads the advisory as "not in this
     # tree".  compliance_test.sh extracts the workflow pattern by its
     # single-quoted text, so keep single quotes out of it.
     vex_doc=""
