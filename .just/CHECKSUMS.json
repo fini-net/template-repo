@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-13T21:12:01Z",
+  "generated_at": "2026-12-13T21:24:26Z",
   "template_repo": "https://github.com/fini-net/template-repo",
   "files": {
     ".just/claude.just": {"versions": [
@@ -183,9 +183,9 @@
 ]},
     ".just/compliance.just": {"versions": [
         {
-          "checksum": "290715e23ed5d45dfb3866cd06e2b52d082e6774771c58507598feb5f4f05463",
-          "commit": "231d9fbc021fb700971240fcecf8f3ba45cfbfd6",
-          "date": "2026-12-13T13:11:53-08:00",
+          "checksum": "06d3bb0ff4e69453662104d57dbace963eca296b8edad5067ebf82eb768e89aa",
+          "commit": "7784086dd95970032e224a96c815fac18abf74f4",
+          "date": "2026-12-13T13:24:20-08:00",
           "version": "v12.3",
           "is_latest": true
         }
