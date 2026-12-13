@@ -1,0 +1,6 @@
+import? '.just/template-sync.just'
+
+show-imports:
+    cat <<'EOF'
+    import '.just/hooks.just'
+    EOF

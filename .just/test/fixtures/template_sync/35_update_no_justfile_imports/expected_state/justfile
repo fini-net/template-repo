@@ -1,0 +1,5 @@
+# project justfile
+
+hello:
+    echo hello
+import? '.just/hooks.just'

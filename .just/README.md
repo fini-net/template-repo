@@ -17,6 +17,18 @@ We use the
 [repos-summary script](https://github.com/chicks-net/chicks-home/blob/main/bin/repos-summary)
 to see which of our repos need updates of the just files.
 
+## Justfile Imports
+
+The root `justfile` is each repo's own file, and `just update_from_template`
+only carries `.just/`, so a sync never decides which modules the `justfile`
+imports. Each module needs a line like `import? '.just/hooks.just'`. Without
+one, `just` never reads the module and its recipes are missing from
+`just --list`.
+
+When a tracked module is on disk without an import line, `just
+update_from_template` lists the missing lines and asks before adding them.
+That includes a module that arrived in an earlier sync without one.
+
 ## Included Just Files
 
 ### gh-process.just - Git/GitHub Workflow Automation

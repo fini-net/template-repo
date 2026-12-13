@@ -8,6 +8,36 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v12.4 - update_from_template offers the justfile import a module is missing (#500) (2026-12-13)
+
+- Fixes issue [#500](https://github.com/fini-net/template-repo/issues/500)
+
+- **`just update_from_template` now checks the root `justfile`.** Template sync
+  only carries `.just/`, and the `justfile` is each repo's own file, so a module
+  that arrived in a repo that already existed came with no `import` line.
+  Without one `just` never reads the module, and its recipes were missing from
+  `just --list`. The sync now lists each tracked module that is on disk without
+  an import line and asks before adding `import? '.just/<name>.just'` for it.
+- **Why it mattered.** `hooks.just` arrived in 8 of the 9 derived repos that had
+  it with no import line, and `just hooks_install` could not be run until the
+  line was added by hand. The sync reported "Downloaded (new): 1 file(s)" and
+  nothing else.
+- **A repo that missed a line on an earlier sync is asked too.** The check
+  looks at what is on disk, not at what this sync downloaded.
+- **The first sync after this version still runs the previous script.** A sync
+  that replaces `.just/lib/template_update.sh` keeps using the copy of the
+  script it started with, so the new check first runs on the next sync. The
+  summary says so when that happens. A repo that already has a module with no
+  import line should sync twice.
+- **Nothing is written without a y.** Any other answer, including the end of
+  input that a scripted run gets, leaves the `justfile` alone and prints the
+  lines to add by hand. The exit code does not change.
+- **What counts as already imported.** Any line that `just` accepts for the same
+  file: `import` or `import?`, single or double quotes, with or without a space
+  after the keyword, with a trailing comment, or with a leading `./`. A
+  commented-out line does not count. `testing.just` and `clean-template.just`
+  never get an import line.
+
 ### v12.3 - compliance_check verifies a VEX document (#499) (2026-12-13)
 
 - Fixes issue [#499](https://github.com/fini-net/template-repo/issues/499)

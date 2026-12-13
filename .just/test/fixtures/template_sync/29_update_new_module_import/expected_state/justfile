@@ -1,0 +1,10 @@
+# project justfile
+
+set positional-arguments := true
+
+import? '.just/template-sync.just'
+import? '.just/hooks.just'
+
+# project recipes
+hello:
+    echo hello

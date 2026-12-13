@@ -121,6 +121,11 @@ just update_from_template
 
 Only unmodified files are updated. Local customizations are preserved.
 
+Your `justfile` is yours, so the sync only writes inside `.just/`. If a module
+arrives that your `justfile` does not import yet, the sync lists the missing
+`import?` lines and asks before adding them. If you decline, the module's
+recipes stay out of `just --list` until you add the line yourself.
+
 Preview changes:
 
 ```bash

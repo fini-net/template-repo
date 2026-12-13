@@ -13,7 +13,8 @@
 #     tests never touch the recipe-level gates)
 #
 # Fixture layout is shared: input/, manifest.json, template_versions/,
-# expected_output.txt, expected_state/. Recipe fixtures add:
+# expected_output.txt, expected_state/, and stdin (the answer to a prompt;
+# absent means end of input). Recipe fixtures add:
 #
 #   recipe         - required: recipe to run, first word is the recipe name
 #                     and remaining words are its arguments (e.g.
@@ -1157,9 +1158,15 @@ run_update_test() {
 		return 0
 	fi
 
-	# Capture output
+	# Capture output. stdin comes from the fixture's `stdin` file when
+	# present, else /dev/null (the run_recipe_test convention): the justfile
+	# import prompt (#500) reads stdin, so a run can never hang on a TTY
+	# waiting for input, and a fixture without a `stdin` file is how the
+	# end-of-input answer - what a scripted sync gets - is tested
 	local output
-	output=$("$test_script" 2>&1 || true)
+	local stdin_file="/dev/null"
+	[[ -f "$test_dir/stdin" ]] && stdin_file="$test_dir/stdin"
+	output=$("$test_script" 2>&1 < "$stdin_file" || true)
 
 	# Check expected output and state through the shared helpers, so
 	# the two runner modes cannot drift (#376/#377)

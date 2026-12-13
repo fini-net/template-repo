@@ -1,0 +1,4 @@
+⚠ .just/hooks.just - on disk but justfile does not import it
+Add these line(s) to justfile? (y/N)
+justfile left as-is - add the line(s) above by hand
+Import lines still missing: 1 (add them by hand - see above)
