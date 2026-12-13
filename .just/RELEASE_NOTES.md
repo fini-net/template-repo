@@ -8,6 +8,34 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v12.3 - compliance_check verifies a VEX document (#499) (2026-12-13)
+
+- Fixes issue [#499](https://github.com/fini-net/template-repo/issues/499)
+
+- **`compliance_check` now looks for a VEX document.** It checks for
+  `vex/openvex.json` or a root `openvex.json` and reports under a new
+  `[vex]` tag. A document it finds is green, and the line names its path.
+  A `vex/` directory, or a workflow that mentions `openvex` or `vexctl`,
+  with no document is red: the tooling is there and nothing was
+  committed. No document and no tooling is a yellow advisory.
+- **Why it mattered.** A derived repo that publishes VEX had to add this
+  check by editing `compliance.just` itself. The edited file matched no
+  template version, so `update_from_template` skipped it on every sync
+  and the repo stopped getting updates to that file. gh-observer hit this
+  in [gh-observer#241](https://github.com/fini-net/gh-observer/pull/241).
+  The check now arrives with the template.
+- **A repo with no VEX tooling is not failing.** The check comes from
+  OSPS Baseline VM-04.02, which the OpenSSF Best Practices badge carries
+  and which allows N/A. It is not a Scorecard check, which is why the line
+  is tagged `[vex]` rather than `[openssf]`.
+- **`compliance_test` covers the new check.** It exercises the workflow
+  pattern and runs the real `compliance_check` recipe in a scratch
+  workspace for each verdict, since template-repo itself only exercises
+  the no-VEX one.
+- **For derived repos.** After syncing, `just compliance_check` prints
+  one new `[vex]` line. A repo that keeps its own copy of this check can
+  drop it.
+
 ### v12.2 - copilot.just drops trailing whitespace that froze template sync in derived repos (#498) (2026-12-13)
 
 - Fixes issue [#498](https://github.com/fini-net/template-repo/issues/498)

@@ -102,9 +102,11 @@ repo_toml_stub_test:
         exit 1
     fi
 
-# test the #373/#380 compliance heuristics: portable grep boundaries
-# and the media/executable classification, patterns extracted live from
-# compliance.just so recipe drift fails the suite
+# test the #373/#380/#499 compliance heuristics: portable grep
+# boundaries, the media/executable classification, and the VEX document
+# verdict, patterns extracted live from compliance.just so recipe drift
+# fails the suite, the verdict driven through the real compliance_check
+# recipe
 [group('Testing/Automation')]
 compliance_test:
     #!/usr/bin/env bash
