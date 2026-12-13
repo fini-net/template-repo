@@ -8,6 +8,36 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v12.2 - copilot.just drops trailing whitespace that froze template sync in derived repos (#498) (2026-12-13)
+
+- Fixes issue [#498](https://github.com/fini-net/template-repo/issues/498)
+
+- **`copilot_pick` and `copilot_rollback` no longer ship whitespace-only
+  lines.** The 13 "blank" lines that carried indentation spaces are now
+  actually empty, and nothing else in `copilot.just` changed. Recipe
+  behavior is identical.
+- **Why it mattered.** A derived repo running the pre-commit-hooks
+  `trailing-whitespace` fixer had those lines stripped the first time it
+  committed the file. The result matched no template version, so
+  `update_from_template` reported "has local modifications, skipping" for
+  `copilot.just` on every later sync, with nothing to say it was not a
+  deliberate edit. No other tracked file carried trailing whitespace.
+- **A repo whose hook already stripped these lines self-heals.** The
+  stripped bytes of the v11.8 `copilot.just` are exactly the v12.2 bytes, so
+  the next sync reports "already at latest". A repo frozen on an older
+  stripped copy still needs the one-time fix: restore the file to a known
+  template version, then run `just update_from_template` again.
+- **Template CI now rejects files a fixer would rewrite.** The Checksums
+  Verification workflow fails when a CHECKSUMS-tracked file has a line that
+  ends in whitespace, no newline at the end of the file, or a blank line at
+  the end of the file (`end-of-file-fixer` rewrites the last two the same
+  way). Test fixtures are not tracked, so fixtures that need trailing
+  blanks are untouched.
+- **For derived repos.** The template's files are now byte-stable, so the
+  fixers have nothing to change in `.just/`. Excluding `.just/` from hooks
+  that rewrite files is still a cheap way to protect files you customized on
+  purpose.
+
 ### v12.1 - manifest dedupes same-version entries; hooks_install downloads a missing hook (#493) (2026-12-11)
 
 - Fixes issue [#493](https://github.com/fini-net/template-repo/issues/493)
