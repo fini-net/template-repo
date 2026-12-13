@@ -65,7 +65,7 @@ Fifteen workflows handle automation and quality, all hardened with [StepSecurity
 - ✅ [Dependency Review](.github/workflows/dependency-review.yml) - Scans PRs for vulnerable dependency versions
 - ✅ [OpenSSF Scorecard](.github/workflows/scorecards.yml) - Automated security posture assessment with badge
 - ✅ [Signed releases](.github/workflows/release.yml) - Attaches a cosign-signed tarball, checksums, SBOM, GitHub-native attestations, and SLSA-3 provenance to every `v*` release
-- ✅ [Checksums Verification](.github/workflows/checksums-verify.yml) - Verifies CHECKSUMS.json matches all tracked files
+- ✅ [Checksums Verification](.github/workflows/checksums-verify.yml) - Verifies CHECKSUMS.json matches all tracked files and that they are byte-stable, so formatting hooks in derived repos cannot desync them
 - ✅ [PR Body Tests](.github/workflows/pr-body-tests.yml) - Tests PR body update logic on every PR
 - ✅ [Template Sync Tests](.github/workflows/template-sync.yml) - Tests template synchronization system
 - ✅ [Code Coverage](.github/workflows/codecov.yml) - Runs all test suites under kcov and uploads a Codecov report via OIDC (no upload token)
@@ -129,6 +129,15 @@ just checksums_diff .just/gh-process.just  # See specific changes
 ```
 
 The update system uses multi-version checksum tracking to safely identify which files match known template versions. Files with local modifications are skipped and reported.
+
+Files are matched by exact checksum, so a file that changed by even a stray
+space counts as a local modification. If your repo runs hooks that rewrite
+files on commit (the pre-commit-hooks `trailing-whitespace` and
+`end-of-file-fixer` fixers are the common ones), exclude `.just/` from them.
+The template ships its files byte-stable and checks that in CI, which leaves
+the fixers nothing to change, but excluding `.just/` also protects files you
+customized on purpose. When a file nobody edited is reported as skipped,
+restore it to the last commit before the hook touched it, then sync again.
 
 ## Contributing
 

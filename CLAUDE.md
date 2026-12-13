@@ -278,6 +278,8 @@ These three actions always go together and apply equally to every CHECKSUMS-trac
 
 **RELEASE_NOTES.md indentation.** Numbered-list continuation lines in `RELEASE_NOTES.md` entries must be indented by a multiple of 2 spaces (2 or 4). Never use the 3-space indent that visually aligns under the list marker — `.editorconfig` sets `indent_size = 2` for `*.md`, and editorconfig-checker fails CI on any indent that is not a multiple of 2. This has regressed three times (#289 twice, #317 once), usually when a follow-up commit appends list items. `just editorconfig_check` now guards this in `_pr-hook`, which runs before every `just pr` / `just again` push.
 
+**Byte stability of CHECKSUMS-tracked files.** Files listed in `CHECKSUMS.json` reach derived repos byte-for-byte, and `update_from_template` identifies each one by its exact checksum. Hooks that rewrite files at commit time (the pre-commit-hooks `trailing-whitespace` and `end-of-file-fixer` fixers are the common ones) turn a whitespace-only line or a missing or doubled final newline into bytes that match no template version, and the sync then skips that file as locally modified on every run (#498). Keep every tracked file free of trailing whitespace and ended by exactly one newline: strip whitespace-only lines to empty lines rather than deleting them. The `Checksums Verification` workflow fails on anything a fixer would rewrite.
+
 ## Dependencies
 
 ### Required tools
