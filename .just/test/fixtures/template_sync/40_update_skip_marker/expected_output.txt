@@ -1,0 +1,4 @@
+⚠ .just/shellcheck.just - on disk but justfile does not import it
+Add these line(s) to justfile? (y/N)
+added 1 import line(s) to justfile
+Import lines added to justfile: 1

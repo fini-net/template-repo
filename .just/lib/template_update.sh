@@ -38,11 +38,14 @@ script_updated=false
 
 # The manifest path of this script
 readonly SELF_PATH=".just/lib/template_update.sh"
-# The root justfile, by the first of the names just searches for - the same
-# `justfile` that clean_template and reclean edit. A repo running under
-# another name is told the check was skipped and adds its import lines
-# by hand
-readonly JUSTFILE="justfile"
+# The names just searches for, in just's order
+readonly -a JUSTFILE_NAMES=(justfile Justfile .justfile)
+# The root justfile this run works on: the first of JUSTFILE_NAMES present
+# in the directory just runs recipes in (found by find_justfile, empty when
+# there is none). clean_template and reclean edit a file named `justfile`
+# only; this pass honors all three names, because a sync that cannot find
+# the justfile cannot tell which modules it imports
+JUSTFILE=""
 # A manifest key names an importable module when it is a top-level
 # .just/<name>.just file. .just/lib/* scripts are sourced by recipes, never
 # imported
@@ -59,8 +62,17 @@ readonly MODULE_NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 # character of its own. Only paths under .just/ (with any number of leading
 # ./) match
 readonly JUST_IMPORT_RE='^import\??[[:space:]]*(.)(\./)*(\.just/.*)$'
+# A skip marker (Claude review of #503): a column-0 justfile comment that
+# says a module is left unimported on purpose, so the sync stops asking
+# about it, as in
+#   # update_from_template: skip .just/copilot.just
+# The recipe name says which tool reads the line. Only column-0 lines count,
+# the same as for imports: an indented line is recipe text. The text after
+# `skip` is read by skip_marker_names, never interpolated into a pattern
+readonly IMPORT_SKIP_RE='^#[[:space:]]*update_from_template:[[:space:]]*skip[[:space:]]+(.+)$'
 # Set by scan_justfile_imports
 module_imported=false
+module_skipped=false
 import_anchor_line=0
 
 # Check dependencies
@@ -289,11 +301,43 @@ note_self_update() {
 	return 0
 }
 
-# Is the manifest module path $2 imported by justfile $1, and after which
-# line would new import lines go? Sets module_imported and
-# import_anchor_line, and always returns 0 (the callers test the globals -
-# a non-zero status here would end the run under set -e). Call it without
-# $2 to only find the anchor.
+# Does the text after `skip` in a skip-marker line ($1) name the module
+# path $2? The path is the first whitespace-delimited word, with or
+# without a matching pair of quotes around it, and has to equal the module
+# path as a whole string. Only called for a line that matched IMPORT_SKIP_RE
+skip_marker_names() {
+	local text="$1"
+	local module="$2"
+	text="${text%%[[:space:]]*}"
+	case "$text" in
+		"'"*"'" | '"'*'"')
+			text="${text#?}"
+			text="${text%?}"
+			;;
+	esac
+	[[ "$text" == "$module" ]] && return 0
+	return 1
+}
+
+# Find the justfile: JUSTFILE is the first of JUSTFILE_NAMES present, or
+# empty when none is. Always returns 0
+find_justfile() {
+	local name
+	JUSTFILE=""
+	for name in "${JUSTFILE_NAMES[@]}"; do
+		if [[ -f "$name" ]]; then
+			JUSTFILE="$name"
+			return 0
+		fi
+	done
+	return 0
+}
+
+# Is the manifest module path $2 imported by justfile $1, is it named by a
+# skip marker there, and after which line would new import lines go? Sets
+# module_imported, module_skipped and import_anchor_line, and always
+# returns 0 (the callers test the globals - a non-zero status here would end
+# the run under set -e). Call it without $2 to only find the anchor.
 #
 # Every spelling just accepts for the same file counts as imported
 # (checked against just 1.59.0): import or import?, single or double
@@ -311,9 +355,13 @@ scan_justfile_imports() {
 	local module="${2:-}"
 	local line n=0 rest path
 	module_imported=false
+	module_skipped=false
 	import_anchor_line=0
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		((n += 1))
+		if [[ -n "$module" && "$line" =~ $IMPORT_SKIP_RE ]]; then
+			skip_marker_names "${BASH_REMATCH[1]}" "$module" && module_skipped=true
+		fi
 		[[ "$line" =~ $JUST_IMPORT_RE ]] || continue
 		case "${BASH_REMATCH[1]}" in
 			"'" | '"') ;;
@@ -390,8 +438,9 @@ add_justfile_imports() {
 # A module is only reachable once the root justfile imports it, and the
 # justfile is each repo's own file: nothing in the sync looked at it, so a
 # module that arrived in a repo that already existed landed on disk with no
-# import line, where just never reads it (#500 - hooks.just reached 8 of 9
-# derived repos that way, and `just --list` showed no hooks_install).
+# import line, where just never reads it (#500: hooks.just reached nearly
+# every derived repo that already existed when it arrived, and `just --list`
+# showed no hooks_install there until the line was added by hand).
 #
 # This pass lists every manifest-tracked module that is on disk and not in
 # cleaned_files (the template-only pair never gets an import line; reclean's
@@ -402,11 +451,18 @@ add_justfile_imports() {
 # A prompt, not a silent edit: the justfile is the repo's own file, and this
 # is the one-narrow-edit-one-y/N shape reclean uses. Anything but a y -
 # including the end of stdin, which is what a scripted run gets - leaves
-# the justfile alone and prints the lines to add by hand
+# the justfile alone, prints the lines to add by hand, and makes the sync
+# exit 1 (reclean's rule for a declined fix), so a scripted run reports the
+# missing lines instead of passing silently. A skip marker in the justfile
+# (IMPORT_SKIP_RE) says a module is left out on purpose and takes it out of
+# this pass entirely
 check_justfile_imports() {
 	local filepath name safe_filepath line
 	local new_lines="" new_count=0 present=0
+	local skip_lines=""
 	local response=""
+
+	find_justfile
 
 	while IFS= read -r -d '' filepath; do
 		# process_file already reported a key that is not a safe path
@@ -417,6 +473,7 @@ check_justfile_imports() {
 		[[ -f "$JUSTFILE" ]] || continue
 		scan_justfile_imports "$JUSTFILE" "$filepath"
 		[[ "$module_imported" == false ]] || continue
+		[[ "$module_skipped" == false ]] || continue
 		name="${filepath#.just/}"
 		name="${name%.just}"
 		if [[ ! "$name" =~ $MODULE_NAME_RE ]]; then
@@ -428,6 +485,7 @@ check_justfile_imports() {
 		fi
 		echo -e "  ${YELLOW}⚠${NORMAL} $filepath - on disk but $JUSTFILE does not import it"
 		new_lines+="import? '$filepath'"$'\n'
+		skip_lines+="# update_from_template: skip $filepath"$'\n'
 		((new_count += 1))
 	done < <(jq -j --arg module_re "$MODULE_PATH_RE" '
 		. as $m
@@ -442,8 +500,8 @@ check_justfile_imports() {
 	if [[ "$present" -eq 0 ]]; then
 		return 0
 	fi
-	if [[ ! -f "$JUSTFILE" ]]; then
-		echo -e "  ${BLUE}⊘${NORMAL} no $JUSTFILE in this directory - import lines were not checked (the check looks for a file named $JUSTFILE)"
+	if [[ -z "$JUSTFILE" ]]; then
+		echo -e "  ${BLUE}⊘${NORMAL} no justfile in this directory - import lines were not checked (looks for: ${JUSTFILE_NAMES[*]})"
 		return 0
 	fi
 	[[ "$new_count" -gt 0 ]] || return 0
@@ -469,6 +527,11 @@ check_justfile_imports() {
 		fi
 	else
 		echo -e "  ${BLUE}⊘${NORMAL} $JUSTFILE left as-is - add the line(s) above by hand"
+		echo "    to leave a module unimported on purpose, add a line like this to $JUSTFILE instead:"
+		while IFS= read -r line; do
+			[[ -n "$line" ]] || continue
+			printf '    %s\n' "$line"
+		done <<< "$skip_lines"
 		imports_missing_count=$new_count
 	fi
 }
@@ -525,9 +588,17 @@ main() {
 	if [[ $failed_count -gt 0 ]]; then
 		echo -e "${RED}Template sync completed with errors${NORMAL}"
 		exit 1
-	else
-		echo -e "${GREEN}Template sync complete${NORMAL}"
 	fi
+	# Import lines the justfile is still missing are a declined fix, and
+	# reclean's rule applies: exit 1 until they are added, or the module is
+	# marked as left out on purpose
+	if [[ $imports_missing_count -gt 0 ]]; then
+		echo -e "${YELLOW}Template sync finished, but $JUSTFILE is still missing $imports_missing_count import line(s)${NORMAL}"
+		echo "Add the line(s) listed above, or run 'just update_from_template' again and answer y"
+		echo "A module left unimported on purpose needs a '# update_from_template: skip' line in $JUSTFILE"
+		exit 1
+	fi
+	echo -e "${GREEN}Template sync complete${NORMAL}"
 }
 
 main "$@"

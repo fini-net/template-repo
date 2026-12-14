@@ -1,0 +1,11 @@
+import? '.just/template-sync.just'
+import? '.just/shellcheck.just'
+
+# left out on purpose
+# update_from_template: skip .just/hooks.just
+# update_from_template: skip '.just/copilot.just' - no recipes from it here
+
+show-imports:
+    cat <<'EOF'
+    # update_from_template: skip .just/shellcheck.just
+    EOF

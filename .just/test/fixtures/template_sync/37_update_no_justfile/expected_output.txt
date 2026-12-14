@@ -1,1 +1,1 @@
-no justfile in this directory - import lines were not checked (the check looks for a file named justfile)
+no justfile in this directory - import lines were not checked (looks for: justfile Justfile .justfile)
