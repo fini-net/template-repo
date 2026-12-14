@@ -1,0 +1,5 @@
+import? '.just/template-sync.just'
+import? '.just/hooks.just'
+
+hello:
+    echo hello

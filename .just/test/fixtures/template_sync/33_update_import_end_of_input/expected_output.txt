@@ -1,0 +1,9 @@
+⚠ .just/hooks.just - on disk but justfile does not import it
+Add these line(s) to justfile? (y/N)
+justfile left as-is - add the line(s) above by hand
+to leave a module unimported on purpose, add a line like this to justfile instead:
+# update_from_template: skip .just/hooks.just
+Import lines still missing: 1 (add them by hand - see above)
+Template sync finished, but justfile is still missing 1 import line(s)
+Add the line(s) listed above, or run 'just update_from_template' again and answer y
+A module left unimported on purpose needs a '# update_from_template: skip' line in justfile

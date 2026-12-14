@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-13T21:24:26Z",
+  "generated_at": "2026-12-14T06:20:48Z",
   "template_repo": "https://github.com/fini-net/template-repo",
   "files": {
     ".just/claude.just": {"versions": [
@@ -184,8 +184,8 @@
     ".just/compliance.just": {"versions": [
         {
           "checksum": "06d3bb0ff4e69453662104d57dbace963eca296b8edad5067ebf82eb768e89aa",
-          "commit": "7784086dd95970032e224a96c815fac18abf74f4",
-          "date": "2026-12-13T13:24:20-08:00",
+          "commit": "6482968eb808064c93b754217d9f0e9311719caf",
+          "date": "2026-12-13T13:27:39-08:00",
           "version": "v12.3",
           "is_latest": true
         }
@@ -514,11 +514,19 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
-          "checksum": "de8e8b9ab775abb2144a154129d0fd150141c51dfbeee77409635f58613361e2",
-          "commit": "231d9fbc021fb700971240fcecf8f3ba45cfbfd6",
-          "date": "2026-12-13T13:11:53-08:00",
-          "version": "v12.3",
+          "checksum": "f69637ecaa0f40c48cbf7b060e91c38c9f026d61f71ba2e9e49dd97c17441d87",
+          "commit": "d1a497eea2c6259a3b088bca9cd36d0392133de9",
+          "date": "2026-12-13T15:33:29-08:00",
+          "version": "v12.4",
           "is_latest": true
+        }
+,
+        {
+          "checksum": "de8e8b9ab775abb2144a154129d0fd150141c51dfbeee77409635f58613361e2",
+          "commit": "6482968eb808064c93b754217d9f0e9311719caf",
+          "date": "2026-12-13T13:27:39-08:00",
+          "version": "v12.3",
+          "is_latest": false
         }
 ,
         {
@@ -1463,11 +1471,19 @@
 ]},
     ".just/template-sync.just": {"versions": [
         {
+          "checksum": "5ac7bbe3fe20d409d9676110ab2015928ab27a0bca88a357d115dbd73ae04a54",
+          "commit": "9c23c44b7f746120275f426a08ff6678782d6bde",
+          "date": "2026-12-13T22:20:44-08:00",
+          "version": "v12.4",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "386aaa708f1eb00fb2e7b11620bd716a00078fdae00383494a84728d84a3112d",
           "commit": "b60e5b14b0c988ed829132f509b90c78f337fadc",
           "date": "2026-12-11T16:02:33-08:00",
           "version": "v12.0",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1553,8 +1569,8 @@
     ".just/testing.just": {"versions": [
         {
           "checksum": "24e94ab43fb0b164e3030da017d10a3dc7fac0085db493fd98f03940454ba59e",
-          "commit": "231d9fbc021fb700971240fcecf8f3ba45cfbfd6",
-          "date": "2026-12-13T13:11:53-08:00",
+          "commit": "6482968eb808064c93b754217d9f0e9311719caf",
+          "date": "2026-12-13T13:27:39-08:00",
           "version": "v12.3",
           "is_latest": true
         }
@@ -1732,8 +1748,8 @@
     ".just/lib/compliance_test.sh": {"versions": [
         {
           "checksum": "e504ede6c74e6a1aa4e44f70e173a24df517c7eb68f9da21544d37488d65589f",
-          "commit": "231d9fbc021fb700971240fcecf8f3ba45cfbfd6",
-          "date": "2026-12-13T13:11:53-08:00",
+          "commit": "6482968eb808064c93b754217d9f0e9311719caf",
+          "date": "2026-12-13T13:27:39-08:00",
           "version": "v12.3",
           "is_latest": true
         }
@@ -2184,11 +2200,19 @@
 ]},
     ".just/lib/template_sync_test.sh": {"versions": [
         {
+          "checksum": "05168d83bdbdf98c03e3117393d44fee9e7ce724e60ea780f565a177b8046768",
+          "commit": "9c23c44b7f746120275f426a08ff6678782d6bde",
+          "date": "2026-12-13T22:20:44-08:00",
+          "version": "v12.4",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "86bf2e3afa66c5c3705cca9615d505e13102f492ae78ebbc93162e6a41d00591",
           "commit": "5a1f0d23bfeedfff50d55d93e84e5c06b2f0a326",
           "date": "2026-12-11T16:41:42-08:00",
           "version": "v12.1",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -2281,11 +2305,19 @@
 ]},
     ".just/lib/template_update.sh": {"versions": [
         {
+          "checksum": "089729e85187c8b03e9cf448dfe8bbfda70afe95d5f8d61083d4f49b11288b8e",
+          "commit": "9c23c44b7f746120275f426a08ff6678782d6bde",
+          "date": "2026-12-13T22:20:44-08:00",
+          "version": "v12.4",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "125876f28544331914dc9477187fad7e4f4f547bec0242e078f937416259b49c",
           "commit": "4e00906a1753c1df0d0ee154e20ffcb684a9e480",
           "date": "2026-11-14T11:25:53-08:00",
           "version": "v11.5",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {

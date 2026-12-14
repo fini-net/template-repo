@@ -121,6 +121,17 @@ just update_from_template
 
 Only unmodified files are updated. Local customizations are preserved.
 
+Your `justfile` is yours, so the sync only writes inside `.just/`. If a module
+is on disk that your `justfile` does not import, the sync lists the missing
+`import?` lines and asks before adding them. If you decline, the sync exits with
+an error, the module's recipes stay out of `just --list`, and you are asked
+again on the next sync. To leave a module unimported on purpose, put a line
+like this in your `justfile`:
+
+```just
+# update_from_template: skip .just/<name>.just
+```
+
 Preview changes:
 
 ```bash
