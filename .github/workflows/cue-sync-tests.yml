@@ -67,7 +67,7 @@ jobs:
         with:
           # pinned so zizmor's unpinned-tools rule stays quiet; Renovate
           # bumps this via the regex customManager in .github/renovate.json
-          just-version: 1.59.0
+          just-version: 1.60.0
 
       # repo_urls_test.sh drives the real cue-sync-from-github recipe in
       # a shimmed workspace, which needs cue (jq ships with the runner)
