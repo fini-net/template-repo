@@ -114,8 +114,10 @@ _pr_inner: _has_commits
     CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
     #COMMIT_COUNT=$(git cherry -v "{{ release_branch }}" "$CURRENT_BRANCH" | wc -l)
 
-    # first commit message becomes PR title
-    FIRST_COMMIT_MESSAGE=$(git cherry -v "{{ release_branch }}" "$CURRENT_BRANCH" | sed -e 's/^[+] [0-9a-f]* //' | head -1)
+    # first commit message becomes PR title. git cherry marks a commit
+    # already on the release branch (a cherry-pick) with "-" instead of
+    # "+"; strip either marker, so the first commit still names the PR
+    FIRST_COMMIT_MESSAGE=$(git cherry -v "{{ release_branch }}" "$CURRENT_BRANCH" | sed -e 's/^[+-] [0-9a-f]* //' | head -1)
 
     bodyfile=$(mktemp /tmp/justfile.XXXXXX)
     {

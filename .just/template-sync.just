@@ -86,7 +86,8 @@ _checksums_autoregen:
         title=$(jq -r .title <<<"$pr_json")
     fi
     if [[ -z "$title" ]]; then
-        title=$(git cherry -v "$base" HEAD | sed -e 's/^[+] [0-9a-f]* //' | head -1)
+        # Same extraction as pr's FIRST_COMMIT_MESSAGE, "-" marker included
+        title=$(git cherry -v "$base" HEAD | sed -e 's/^[+-] [0-9a-f]* //' | head -1)
     fi
     if [[ -z "$title" ]]; then
         # Nothing on the branch: nothing to squash, nothing to check

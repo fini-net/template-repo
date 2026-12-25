@@ -48,6 +48,10 @@ carry the implementation details and review history.
   runner does, so a manifest generated on a Mac failed it.
 - **Derived repos see no change.** `clean_template` removes the preview script
   with the generator, and the hook stays silent without it.
+- **`just pr` titles a branch by its first commit even when that commit is
+  already on `main`.** `git cherry` marks such a commit with `-`, and the title
+  kept a stray `- <sha>` prefix. The new hook uses the same title extraction
+  when no PR exists yet, and both now strip either marker.
 - **The generator's version dedupe now explains its space padding** (part of
   [#518](https://github.com/fini-net/template-repo/issues/518)). The membership
   test pads both sides with spaces so `v1.1` cannot match inside `v1.10`. A
