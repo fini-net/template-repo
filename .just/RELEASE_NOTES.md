@@ -8,6 +8,53 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v12.6 - hooks_install verifies the pre-commit hook it downloads (#511) (2026-12-25)
+
+- Fixes issue [#511](https://github.com/fini-net/template-repo/issues/511)
+
+- **The downloaded hook is checked before it can run.** `just hooks_install`
+  used to fetch `.githooks/pre-commit` from `main`, make it executable and point
+  `core.hooksPath` at it, with `curl -f` and a non-empty test as the only
+  checks. Every other template download is verified against `CHECKSUMS.json`,
+  and this one runs on every commit. Now the recipe resolves `main` to a
+  commit SHA through the GitHub API and fetches both the manifest and the hook
+  from that one commit. It refuses the hook unless it starts with `#!` and its
+  sha256 is the manifest's current entry, and it prints the version, the short
+  SHA and the checksum it installed. Pinning both fetches to one commit means
+  the CDN's per-file caching of `main` cannot hand back a mismatched pair.
+- **What the check proves.** It proves the hook is the one template-repo
+  published at that commit. It does not make template-repo itself more
+  trustworthy, and it's the same origin trust `update_from_template` already
+  places in every file it writes into `.just/`. The recipe comment now says
+  that plainly instead of claiming the two paths were already equivalent.
+- **Downloads time out and retry.** Every fetch uses `--max-time 20` and the
+  same three-attempt retry loop `template_update.sh` uses, so a hung connection
+  fails instead of blocking the recipe. curl's own one-line failure reason is
+  no longer hidden.
+- **An existing hook gets a verdict.** When `.githooks/pre-commit` is already
+  there, `hooks_install` still never overwrites it, but it now says whether the
+  hook matches the current template version, an older one (named), or none
+  (locally modified). A derived repo that committed a downloaded hook used to
+  keep it forever without a word. The check is advisory: a network failure, or
+  missing `jq`, is a one-line note and the install still succeeds. Downloading
+  a missing hook now requires `jq` and `sha256sum` or `shasum`, the same tools
+  `update_from_template` needs.
+- **The manifest has a new `hooks` section.** `generate_checksums.sh` records
+  `.githooks/*` under a top-level `hooks` object next to `files`. It's not
+  listed in `files`, because `template_update.sh` rejects any path outside
+  `.just/`, and older copies in derived repos would report the hook as a
+  failure on every sync. `schema_version` stays `1.0`, since older readers
+  ignore the new key. A hook edit now needs the version bump like any tracked
+  file, and the Checksums Verification byte-stability check covers it too.
+- **Renovate now watches the markdownlint-cli2 pin** (part of
+  [#518](https://github.com/fini-net/template-repo/issues/518)).
+  `install-prerequisites.sh` pins its npm fallback to a release tag's commit
+  SHA by hand, and nothing said when to bump it. A `# renovate:` marker line
+  and a regex manager in `.github/renovate.json` now let Renovate rewrite the
+  tag and the SHA together. That PR touches a CHECKSUMS-tracked file, so it
+  cannot merge on its own. It's the reminder, and the version ceremony gets
+  finished by hand.
+
 ### v12.5 - CHECKSUMS.json maintains itself and survives the squash merge (#202) (2026-12-24)
 
 - Fixes issue [#202](https://github.com/fini-net/template-repo/issues/202)

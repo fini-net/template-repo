@@ -120,7 +120,9 @@ jobs:
             if [[ "$bad" == true ]]; then
               failures=$((failures + 1))
             fi
-          done < <(jq -r '.files | keys[]' "$CHECKSUMS_FILE")
+          # .hooks (#511) ships byte-for-byte too: hooks_install verifies
+          # the download against it
+          done < <(jq -r '(.files, (.hooks // {})) | keys[]' "$CHECKSUMS_FILE")
 
           echo ""
           if [[ $failures -gt 0 ]]; then
