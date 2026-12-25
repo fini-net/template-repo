@@ -76,59 +76,8 @@ jobs:
           echo "CHECKSUMS.json reproduces: all $(jq '.files | length' .just/CHECKSUMS.json) tracked files"
 
       - name: Tracked files are byte-stable under pre-commit fixers
-        run: |
-          set -euo pipefail
-
-          # #498: derived repos often run the pre-commit-hooks fixers
-          # (trailing-whitespace, end-of-file-fixer). When one rewrites a
-          # synced file at commit time, the committed bytes match no
-          # CHECKSUMS.json entry, and update_from_template skips that file
-          # as "locally modified" from then on. A tracked file must
-          # therefore be a no-op for both hooks:
-          #   - trailing-whitespace strips the end of every line
-          #     (line.rstrip()), so no line may end in whitespace
-          #   - end-of-file-fixer trims the file to exactly one final
-          #     newline, so the last line must be newline-terminated and
-          #     must not be blank
-          # Test fixtures are not CHECKSUMS-tracked, so a fixture that needs
-          # trailing blanks on purpose is out of scope here.
-          CHECKSUMS_FILE=".just/CHECKSUMS.json"
-          failures=0
-
-          while IFS= read -r filepath; do
-            bad=false
-
-            # grep exits 1 on a clean file; under pipefail that would abort
-            # the step, and "clean" is the expected case
-            bad_lines=$(grep -nE '[[:space:]]+$' "$filepath" | cut -d: -f1 | tr '\n' ' ' || true)
-            if [[ -n "$bad_lines" ]]; then
-              echo "::error file=$filepath::Lines end in whitespace (line(s): ${bad_lines% }) — a trailing-whitespace hook would rewrite this file in derived repos; strip the trailing whitespace"
-              bad=true
-            fi
-
-            # For a newline-terminated file, tail -c 1 is a lone newline and
-            # the command substitution strips it, so "non-empty" means the
-            # last line has no newline
-            if [[ -n "$(tail -c 1 "$filepath")" ]]; then
-              echo "::error file=$filepath::No newline at end of file — an end-of-file-fixer hook would rewrite this file in derived repos; end the file with a single newline"
-              bad=true
-            elif tail -c 2 "$filepath" | cmp -s - <(printf '\n\n'); then
-              echo "::error file=$filepath::Blank line at end of file — an end-of-file-fixer hook would rewrite this file in derived repos; end the file with a single newline"
-              bad=true
-            fi
-
-            if [[ "$bad" == true ]]; then
-              failures=$((failures + 1))
-            fi
-          # .hooks (#511) ships byte-for-byte too: hooks_install verifies
-          # the download against it
-          done < <(jq -r '(.files, (.hooks // {})) | keys[]' "$CHECKSUMS_FILE")
-
-          echo ""
-          if [[ $failures -gt 0 ]]; then
-            echo "::error::$failures tracked file(s) would be rewritten by pre-commit fixers"
-            echo "::notice::Strip trailing whitespace and end each file with exactly one newline — see #498"
-            exit 1
-          fi
-
-          echo "All $(jq '.files | length' "$CHECKSUMS_FILE") tracked files are byte-stable under pre-commit fixers"
+        # #498: a tracked file a pre-commit fixer would rewrite stops
+        # matching CHECKSUMS.json in derived repos. The checks, and why,
+        # live in the script so they can be tested (#513) and run by
+        # hand before a push
+        run: .just/lib/tracked_file_bytes.sh .just/CHECKSUMS.json

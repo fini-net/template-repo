@@ -179,6 +179,42 @@ hooks_test:
         exit 1
     fi
 
+# test the tracked-file byte-stability guard the Checksums
+# Verification workflow runs (#498, #513): trailing whitespace (CR
+# included), missing or doubled final newline, and the lone-newline
+# file end-of-file-fixer would empty, against fixtures written at
+# runtime so no committed file carries the bad bytes
+[group('Testing/Automation')]
+tracked_file_bytes_test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    echo "{{BLUE}}Testing tracked-file byte stability guard...{{NORMAL}}"
+
+    if .just/lib/tracked_file_bytes_test.sh; then
+        echo "{{GREEN}}All tracked-file byte stability tests passed!{{NORMAL}}"
+    else
+        echo "{{RED}}Some tracked-file byte stability tests failed{{NORMAL}}"
+        exit 1
+    fi
+
+# test the coverage remap (#514): per-suite kcov reports merged, and
+# hits on sandboxed copies (test_update.sh, */.just/lib/<name>)
+# credited to the source files, with the --require drift guard
+[group('Testing/Automation')]
+coverage_remap_test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    echo "{{BLUE}}Testing coverage remap...{{NORMAL}}"
+
+    if .just/lib/coverage_remap_test.sh; then
+        echo "{{GREEN}}All coverage remap tests passed!{{NORMAL}}"
+    else
+        echo "{{RED}}Some coverage remap tests failed{{NORMAL}}"
+        exit 1
+    fi
+
 # run every test suite under kcov and merge into one report, scoped to
 # the production scripts the just recipes drive (the recipe bodies in
 # .just/*.just shell out to these; just itself executes recipe bodies
@@ -218,7 +254,11 @@ coverage:
         echo "{{YELLOW}}Warning: could not clamp the soft fd limit to 1024 - kcov may fail to collect coverage{{NORMAL}}"
     fi
 
-    OUTDIR=".cache/coverage"
+    # absolute on purpose: with a relative output directory kcov drops
+    # the hits of a script bash names by a relative path (a sandbox
+    # running `bash .just/lib/generate_checksums.sh`), found while
+    # fixing #514
+    OUTDIR="$PWD/.cache/coverage"
     rm -rf "$OUTDIR"
     mkdir -p "$OUTDIR/raw"
 
@@ -234,43 +274,73 @@ coverage:
 
     # report scope: production scripts in .just/lib only. The harnesses
     # themselves (_test.sh) are excluded so the numbers reflect the recipe
-    # implementations, not self-referential test-runner coverage, and
-    # sandboxed copies driven by recipe-mode fixtures never match the
-    # include path (their lines simply do not count, by design)
+    # implementations, not self-referential test-runner coverage. The
+    # include pattern is wider than the repo's .just/lib on purpose
+    # (#514): suites drive their subject through sandboxed copies (any
+    # */.just/lib/ in a scratch repo, and run_update_test's
+    # test_update.sh), and coverage_remap.sh below credits those hits
+    # to the source files. The patterns carry no leading slash: kcov
+    # matches them against the path bash reports, which is relative
+    # for a sandbox run like `bash .just/lib/generate_checksums.sh`,
+    # and the slashed form recorded no copy at all
     for test_script in "${TESTS[@]}"; do
         suite="$(basename "$test_script" .sh)"
         echo "{{BLUE}}Collecting coverage: $suite...{{NORMAL}}"
         kcov --bash-parser="$BASH_BIN" \
-            --include-path="$PWD/.just/lib" \
+            --include-pattern=".just/lib/,test_update.sh" \
             --exclude-pattern="_test.sh" \
             "$OUTDIR/raw/$suite" "$test_script"
     done
 
     # every entry in raw/ is a complete kcov report: the set -e loop
     # above aborts the recipe the moment any suite run fails, so by
-    # the time the merge runs, every suite has produced its report
+    # the time the merge runs, every suite has produced its report.
+    # kcov --merge still builds the HTML view, but the Cobertura upload
+    # comes from coverage_remap.sh, which reads the per-suite reports:
+    # the kcov merge rebuilds from its binary metadata and drops every
+    # sandbox copy, whose temp directory is gone by then (#514)
     echo "{{BLUE}}Merging coverage...{{NORMAL}}"
     kcov --merge "$OUTDIR/merged" "$OUTDIR"/raw/*
 
     # the merged report directory is named differently across kcov
     # versions (kcov-merged/ in v43, merged-kcov-output/ in v42), so
-    # locate the single cobertura.xml and pin a stable path for the
-    # codecov workflow upload
-    COBERTURA="$(find "$OUTDIR/merged" -name cobertura.xml -print -quit)"
-    if [[ -z "$COBERTURA" ]]; then
-        echo "{{RED}}Error: merged cobertura.xml not found under $OUTDIR/merged{{NORMAL}}"
+    # locate it through the cobertura.xml kcov writes there
+    MERGED_INDEX="$(find "$OUTDIR/merged" -name cobertura.xml -print -quit)"
+    if [[ -z "$MERGED_INDEX" ]]; then
+        echo "{{RED}}Error: merged kcov report not found under $OUTDIR/merged{{NORMAL}}"
         exit 1
     fi
-    cp "$COBERTURA" "$OUTDIR/cobertura.xml"
+    REPORT_DIR="$(dirname "$MERGED_INDEX")"
 
-    # the last percent_covered entry in the merged coverage.json is
-    # the overall figure (per-file entries come first); fall back to
-    # n/a rather than printing a bare "Total: %" if the shape drifts
-    REPORT_DIR="$(dirname "$COBERTURA")"
-    TOTAL="$(sed -n 's/.*"percent_covered": "\([0-9.]*\)".*/\1/p' "$REPORT_DIR/coverage.json" | tail -1)"
-    TOTAL="${TOTAL:-n/a}"
+    # one cobertura.xml per suite run (raw/<suite>/<script>.<hash>/);
+    # each suite's kcov-merged/ stub directory holds none
+    RAW_REPORTS=()
+    while IFS= read -r -d '' report; do
+        RAW_REPORTS+=("$report")
+    done < <(find "$OUTDIR/raw" -path '*/kcov-merged' -prune -o -name cobertura.xml -print0)
+    if [[ ${#RAW_REPORTS[@]} -ne ${#TESTS[@]} ]]; then
+        echo "{{RED}}Error: found ${#RAW_REPORTS[@]} per-suite cobertura.xml reports for ${#TESTS[@]} suites under $OUTDIR/raw{{NORMAL}}"
+        exit 1
+    fi
+
+    # the --require files are the two #514 named: their suites run them
+    # only through copies, so zero covered lines means the mapping
+    # stopped matching how the harnesses stage those copies
+    echo "{{BLUE}}Crediting sandboxed copies to their source files...{{NORMAL}}"
+    .just/lib/coverage_remap.sh \
+        --require template_update.sh \
+        --require generate_checksums.sh \
+        "$OUTDIR/cobertura.xml" "${RAW_REPORTS[@]}"
+
+    # overall figure from the remapped report's top-level line-rate
+    # (the kcov HTML percentages keep the unmapped view)
+    RATE="$(sed -n 's/^<coverage line-rate="\([0-9.]*\)".*/\1/p' "$OUTDIR/cobertura.xml")"
+    TOTAL="n/a"
+    if [[ -n "$RATE" ]]; then
+        TOTAL="$(awk -v r="$RATE" 'BEGIN { printf "%.2f", r * 100 }')"
+    fi
 
     echo ""
     echo "{{GREEN}}Coverage collected! Total: ${TOTAL}%{{NORMAL}}"
-    echo "  HTML report:  $REPORT_DIR/index.html"
+    echo "  HTML report:  $REPORT_DIR/index.html (kcov view, sandbox copies not credited)"
     echo "  Cobertura:    $OUTDIR/cobertura.xml"

@@ -8,6 +8,59 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v12.9 - the byte-stability guard gets a test suite, and Codecov counts sandboxed copies (2026-12-25)
+
+- Fixes issues [#513](https://github.com/fini-net/template-repo/issues/513)
+  and [#514](https://github.com/fini-net/template-repo/issues/514). Both
+  changes are template-only: the new scripts and their suites join
+  `cleaned_files`, so `clean_template` and `reclean` remove them from derived
+  repos.
+
+- **The byte-stability check moved into `.just/lib/tracked_file_bytes.sh`
+  (#513).** The `Checksums Verification` step that fails on a tracked file a
+  pre-commit fixer would rewrite was an inline loop in the workflow. It's now a
+  script that takes the manifest path, so it can be tested and run by hand
+  before a push (`.just/lib/tracked_file_bytes.sh .just/CHECKSUMS.json`). It
+  prints `path: message` lines locally and `::error` annotations under
+  Actions.
+- **Behavior change: a file that is a lone newline now fails the check.**
+  `end-of-file-fixer` empties such a file, but the old `tail -c 2` test could
+  not tell it from a normal ending. An empty file still passes, because neither
+  fixer touches it. A manifest entry that is missing from disk is now reported
+  instead of crashing the loop.
+- **The trailing-whitespace message says a CR counts**, so a CRLF file failing
+  on every line is no longer a puzzle.
+- **New `tracked_file_bytes_test.sh` suite** (`just tracked_file_bytes_test`)
+  writes its fixtures at runtime with `printf`, so no committed file carries
+  trailing blanks or a missing newline.
+- **`just coverage` now credits sandboxed copies to their source files
+  (#514).** Several suites run their subject through a copy: `test_update.sh`
+  for `template_update.sh`, and scratch-repo `.just/lib/` copies for
+  `generate_checksums.sh` and others. kcov recorded those hits under temp paths
+  that the old include path dropped, so Codecov showed 0% patch coverage for
+  scripts the suites exercise thoroughly. kcov now records every
+  `.just/lib/` and `test_update.sh` path. The patterns have no leading slash,
+  because kcov matches them against the path bash reports, which is relative
+  for a sandbox run like `bash .just/lib/generate_checksums.sh`. The output
+  directory is absolute, because with a relative one kcov drops those
+  relative-path hits. The new
+  `.just/lib/coverage_remap.sh` then merges the per-suite reports, sums hits per
+  line onto the real file, and writes the Cobertura report Codecov receives.
+  It reads the per-suite reports rather than the `kcov --merge` output, because
+  the kcov merge rebuilds from its binary metadata and drops every copy whose
+  temp directory is gone.
+- **The overall figure goes from about 22% to about 67% locally.** Every script
+  a suite drives through a sandbox moves up, not just the two the issue named:
+  `template_update.sh` goes from 0% to 88% and `generate_checksums.sh` from 0%
+  to 70%.
+- **A drift guard keeps the 0% from coming back quietly.** The recipe passes
+  `--require template_update.sh --require generate_checksums.sh`, and the
+  remap fails, naming the file, when either has no covered lines after the
+  mapping. The printed total now comes from the remapped report. The kcov HTML
+  report still shows kcov's own view, without the credited copies.
+- **New `coverage_remap_test.sh` suite** (`just coverage_remap_test`) drives
+  the remap against small kcov-shaped reports.
+
 ### v12.8 - compliance_check reads the VEX document instead of trusting the filename (2026-12-25)
 
 - Fixes issue [#512](https://github.com/fini-net/template-repo/issues/512) and
