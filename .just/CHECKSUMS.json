@@ -393,7 +393,7 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
-          "checksum": "f84353216d872ffd545634a6961d7403cd7cc2d78c850be2af48b003dfee1155",
+          "checksum": "6c10464a424ba7a293007407ec9393a7c11423ae64a934e5442665021378a011",
           "version": "v12.5",
           "is_latest": true
         }
@@ -1124,7 +1124,7 @@
 ]},
     ".just/template-sync.just": {"versions": [
         {
-          "checksum": "5ca71d416a50f381688dca88b635a7ae0d44d60e9040ed94a2ab56b21eff0e6f",
+          "checksum": "a6bdf9313143e7d136968dc25f0d5a1dfd793eda1ea9a050078bebc336b56377",
           "version": "v12.5",
           "is_latest": true
         }
