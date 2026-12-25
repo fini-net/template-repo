@@ -144,9 +144,15 @@
 ]},
     ".just/compliance.just": {"versions": [
         {
+          "checksum": "ae8066f44bd71e317c7cc1e83c5422756949b32488bf00dce24a53c87ce5319f",
+          "version": "v12.8",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "06d3bb0ff4e69453662104d57dbace963eca296b8edad5067ebf82eb768e89aa",
           "version": "v12.3",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -393,9 +399,15 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
+          "checksum": "34e842b53a2dc0d9751ab9da32c4543e072ecb99dfd29209ab92d825d2aaaf1d",
+          "version": "v12.8",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "8cb2b82d7babb8c5fb6c0f399631d79a004d1f26c9dc3bbb077f948a51f503aa",
           "version": "v12.7",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1375,9 +1387,15 @@
 ]},
     ".just/lib/compliance_test.sh": {"versions": [
         {
+          "checksum": "deeeb3857cee8349520904af51d58111ac698d40f741f64267a08ce6ae784aa0",
+          "version": "v12.8",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "e504ede6c74e6a1aa4e44f70e173a24df517c7eb68f9da21544d37488d65589f",
           "version": "v12.3",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {

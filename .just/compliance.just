@@ -346,6 +346,14 @@ compliance_check:
     # outside generator, a CSAF feed) reads the advisory as "not in this
     # tree".  compliance_test.sh extracts the workflow pattern by its
     # single-quoted text, so keep single quotes out of it.
+    # A document found is also read (#512): it must be one JSON value (the
+    # -s slurp makes an empty file and concatenated values fail too), an
+    # object whose @context starts with https://openvex.dev/ns and whose
+    # statements array is non-empty.  That is a minimal shape check, not
+    # the full spec - vexctl is the real validator - but it stops an empty
+    # file, a truncated download, or a lone {} from reading as found.  A
+    # present but unusable document is red, like tooling with no document.
+    # Without jq the document is reported unvalidated, in yellow.
     vex_doc=""
     for candidate in vex/openvex.json openvex.json; do
         if [[ -f "$candidate" ]]; then
@@ -353,6 +361,19 @@ compliance_check:
             break
         fi
     done
+    vex_problem=""
+    vex_unchecked=""
+    if [[ -n "$vex_doc" ]]; then
+        if ! command -v jq >/dev/null 2>&1; then
+            vex_unchecked=1
+        elif ! jq -s -e 'length == 1' "$vex_doc" >/dev/null 2>&1; then
+            vex_problem="is not a single valid JSON document"
+        elif ! jq -e 'type == "object"
+            and ((.["@context"] // null) | type == "string" and startswith("https://openvex.dev/ns"))
+            and ((.statements // null) | type == "array" and length > 0)' "$vex_doc" >/dev/null 2>&1; then
+            vex_problem="does not look like OpenVEX (it needs an @context of https://openvex.dev/ns... and a non-empty statements array)"
+        fi
+    fi
     vex_tooling=""
     if [[ -d vex ]]; then
         vex_tooling="the vex/ directory"
@@ -361,10 +382,18 @@ compliance_check:
     elif [[ -d .github/workflows ]] && grep -rlE '(^|[^a-zA-Z0-9_])(openvex|vexctl)([^a-zA-Z0-9_]|$)' .github/workflows >/dev/null 2>&1; then
         vex_tooling="a workflow"
     fi
-    if [[ -n "$vex_doc" ]]; then
+    if [[ -n "$vex_unchecked" ]]; then
+        echo "{{YELLOW}}[vex] VEX document found ($vex_doc) but not validated: jq is not installed.{{NORMAL}}"
+    elif [[ -n "$vex_problem" ]]; then
+        echo "{{RED}}[vex] VEX document $vex_doc $vex_problem.  Regenerate it (vexctl) and commit the result.{{NORMAL}}"
+    elif [[ -n "$vex_doc" ]]; then
         echo "{{GREEN}}[vex] VEX document found ($vex_doc), accounting for vulnerabilities that never reach you.{{NORMAL}}"
     elif [[ -n "$vex_tooling" ]]; then
-        echo "{{RED}}[vex] VEX tooling present ($vex_tooling) but no VEX document (looked for vex/openvex.json, openvex.json).  Generate it and commit the result.{{NORMAL}}"
+        vex_way_out=""
+        if [[ "$vex_tooling" == "the vex/ directory" ]]; then
+            vex_way_out=" (or remove the directory if it is unrelated)"
+        fi
+        echo "{{RED}}[vex] VEX tooling present ($vex_tooling) but no VEX document (looked for vex/openvex.json, openvex.json).  Generate it and commit the result${vex_way_out}.{{NORMAL}}"
     else
         echo "{{YELLOW}}[vex] No VEX document (vex/openvex.json or openvex.json).  Optional, but OSPS VM-04.02 asks for one.  See https://openvex.dev{{NORMAL}}"
     fi

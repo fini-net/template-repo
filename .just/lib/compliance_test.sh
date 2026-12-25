@@ -35,9 +35,11 @@
 #   - the VEX verdict, through the real compliance_check recipe in a
 #     scratch workspace with an offline gh shim: no document and no
 #     tooling is the yellow advisory, a vex/ directory or a
-#     vexctl/openvex workflow without a document is red, and a document
-#     at either accepted path is green - the document wins over the
-#     tooling
+#     vexctl/openvex workflow without a document is red (the directory
+#     verdict offering to remove an unrelated one), and an OpenVEX
+#     document at either accepted path is green - the document wins over
+#     the tooling.  A document that is empty, truncated, a lone {}, or has
+#     no statements is red, and beats the tooling verdict too (#512)
 #
 # Needs bash, grep, file, git, plus just and jq for the VEX verdict
 # section. Without `file` or `git` the classification section is
@@ -298,6 +300,8 @@ else
 		cd "$vex_ws" || exit 1
 		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
 			git -c init.defaultBranch=main init -q .
+		# not a leftover: the Binary-Artifacts check reads git ls-files,
+		# so the index gets the workspace files to list
 		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
 			git add -A
 	)
@@ -305,6 +309,26 @@ else
 	# vex_reset: back to a workspace with neither a document nor tooling
 	vex_reset() {
 		rm -rf "$vex_ws/vex" "$vex_ws/openvex.json" "$vex_ws/.github"
+	}
+
+	# vex_minimal <path>: the smallest document the minimal shape check
+	# accepts, with the fields the OpenVEX spec requires
+	vex_minimal() {
+		printf '%s\n' '{' \
+			'  "@context": "https://openvex.dev/ns/v0.2.0",' \
+			'  "@id": "https://example.invalid/vex/compliance-test",' \
+			'  "author": "compliance_test",' \
+			'  "timestamp": "2026-12-25T00:00:00Z",' \
+			'  "version": 1,' \
+			'  "statements": [' \
+			'    {' \
+			'      "vulnerability": {"name": "CVE-2026-0001"},' \
+			'      "products": [{"@id": "pkg:github/example/example"}],' \
+			'      "status": "not_affected",' \
+			'      "justification": "vulnerable_code_not_present"' \
+			'    }' \
+			'  ]' \
+			'}' >"$1"
 	}
 
 	# vex_verdict <label> <wanted color code: 32 green, 31 red, 33 yellow>
@@ -346,13 +370,13 @@ else
 
 	mkdir -p "$vex_ws/vex"
 	printf '%s\n' '#!/bin/sh' >"$vex_ws/vex/generate-vex.sh"
-	vex_verdict 'vex/ script without a document -> red, names the directory' 31 'VEX tooling present (the vex/ directory)*'
+	vex_verdict 'vex/ script without a document -> red, names the directory, offers removal' 31 'VEX tooling present (the vex/ directory)*remove the directory if it is unrelated*'
 
 	vex_reset
 	mkdir -p "$vex_ws/.github/workflows"
 	printf '%s\n' 'name: VEX Generation' 'jobs:' '  scan:' '    runs-on: ubuntu-latest' \
 		'    steps:' '      - run: go install github.com/openvex/vexctl@latest' >"$vex_ws/.github/workflows/vex.yml"
-	vex_verdict 'workflow with vexctl but no document -> red, names the workflow' 31 'VEX tooling present (a workflow)*'
+	vex_verdict 'workflow with vexctl but no document -> red, names the workflow' 31 'VEX tooling present (a workflow)*result.'
 
 	# the bare word is not tooling: a workflow that only handles a document
 	# (generated elsewhere), with nothing in the tree, stays an advisory
@@ -363,12 +387,31 @@ else
 	vex_reset
 	mkdir -p "$vex_ws/vex"
 	printf '%s\n' '#!/bin/sh' >"$vex_ws/vex/generate-vex.sh"
-	printf '%s\n' '{}' >"$vex_ws/vex/openvex.json"
+	vex_minimal "$vex_ws/vex/openvex.json"
 	vex_verdict 'vex/openvex.json beside the script -> green, document wins' 32 'VEX document found (vex/openvex.json)*'
 
+	# a document that cannot be used beats the tooling verdict (#512)
+	printf '%s\n' '{"@context": "https://openvex.dev/ns/v0.2.0",' >"$vex_ws/vex/openvex.json"
+	vex_verdict 'truncated vex/openvex.json beside the script -> red, document verdict' 31 'VEX document vex/openvex.json is not a single valid JSON document*'
+
 	vex_reset
-	printf '%s\n' '{}' >"$vex_ws/openvex.json"
+	vex_minimal "$vex_ws/openvex.json"
 	vex_verdict 'root openvex.json -> green' 32 'VEX document found (openvex.json)*'
+
+	: >"$vex_ws/openvex.json"
+	vex_verdict 'empty openvex.json -> red, not JSON' 31 'VEX document openvex.json is not a single valid JSON document*'
+
+	printf '%s\n' '{}' '{}' >"$vex_ws/openvex.json"
+	vex_verdict 'two concatenated values -> red, not one document' 31 'VEX document openvex.json is not a single valid JSON document*'
+
+	printf '%s\n' '{}' >"$vex_ws/openvex.json"
+	vex_verdict 'lone {} -> red, not OpenVEX' 31 'VEX document openvex.json does not look like OpenVEX*'
+
+	printf '%s\n' '{"@context": "https://openvex.dev/ns/v0.2.0", "statements": []}' >"$vex_ws/openvex.json"
+	vex_verdict 'empty statements array -> red, not OpenVEX' 31 'VEX document openvex.json does not look like OpenVEX*'
+
+	printf '%s\n' '{"@context": "https://example.invalid/ns", "statements": [{}]}' >"$vex_ws/openvex.json"
+	vex_verdict 'foreign @context -> red, not OpenVEX' 31 'VEX document openvex.json does not look like OpenVEX*'
 
 	rm -rf "$vex_ws"
 fi
