@@ -1694,7 +1694,7 @@
 ]},
     ".just/lib/template_sync_test.sh": {"versions": [
         {
-          "checksum": "0cdd933af9ea0cde2e485d3c8176995ec343de5f90686e3994b35decb3b497a1",
+          "checksum": "02c34bbe7ed70b7288b8e624bc03d6e0d9f661c55b4342a7a5d628da5831d6b3",
           "version": "v12.5",
           "is_latest": true
         }
