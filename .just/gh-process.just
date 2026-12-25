@@ -28,7 +28,7 @@ sync:
 # the asciinema flag file, not git state - every path delegates to
 # _pr_inner, so the guard still fires exactly once, inside the recipe
 # body it protects.
-# PR create v12.9
+# PR create v13.0
 [group('Process')]
 pr:
     #!/usr/bin/env bash
@@ -406,7 +406,7 @@ release rel_version:
         # Reject dangling or doubled core dots (v1.2., .1.2, 1..2):
         # read -ra drops a trailing empty field, so v1.2. would
         # silently misparse as 1.2.0 instead of skipping the check
-        # like other unparseable legacy tags (Claude review of #439,
+        # like other unparsable legacy tags (Claude review of #439,
         # round 3 item 1). Interior empties already fail the numeric
         # validation below; this closes the edge cases.
         if [[ "$SV_CORE" == .* || "$SV_CORE" == *. || "$SV_CORE" == *..* ]]; then
@@ -594,7 +594,7 @@ release rel_version:
         cmp_rc=0
         cmp_result=$(semver_compare "$rel_version" "$latest_tag") || cmp_rc=$?
         if [[ "$cmp_rc" -ne 0 ]]; then
-            # Unparseable latest tag: derived repos may carry legacy
+            # Unparsable latest tag: derived repos may carry legacy
             # schemes outside the grammar - warn and skip, never
             # block on an existing tag's shape (#436 design notes).
             echo "{{YELLOW}}Warning: latest release tag '$latest_tag' is not a parseable version - skipping version order check{{NORMAL}}"

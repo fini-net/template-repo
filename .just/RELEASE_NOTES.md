@@ -8,6 +8,31 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v13.0 - downstream linters stop tripping on synced files (2026-12-25)
+
+- Fixes issues [#506](https://github.com/fini-net/template-repo/issues/506),
+  [#507](https://github.com/fini-net/template-repo/issues/507) and
+  [#510](https://github.com/fini-net/template-repo/issues/510). Derived repos
+  that run super-linter or Semgrep over `.just/` were getting findings in files
+  they can't fix locally, since the next sync overwrites them. None of the
+  fixes changes what a recipe does.
+
+- **"unparseable" is now "unparsable" everywhere (#506).** codespell flagged
+  the comment in `repo_urls.sh`. The same word was also in `gh-process.just`
+  comments, the template sync test suite, and one message, so all of those
+  changed too.
+- **Behavior change: the `copilot_rollback` warning text.** A backup file
+  whose name it can't parse now gets `Warning: skipping unparsable backup
+  name: ...`. Anything that greps for the old spelling needs updating.
+- **`common.sh` validators share one helper (#507).** `validate_filepath` and
+  `validate_cleaned_path` had the same character and `..` segment checks
+  copied into both, and jscpd flagged that as a clone. Both now call
+  `_reject_unsafe_path_chars_and_traversal`, so the security checks can't
+  drift apart. Each validator keeps its own charter checks in the same order.
+- **`template_update.sh` quotes `$RETRY_DELAY` (#510).** Both retry `sleep`
+  calls are now `sleep "$RETRY_DELAY"`, which clears Semgrep's
+  unquoted-expansion notes.
+
 ### v12.9 - the byte-stability guard gets a test suite, and Codecov counts sandboxed copies (2026-12-25)
 
 - Fixes issues [#513](https://github.com/fini-net/template-repo/issues/513)

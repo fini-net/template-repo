@@ -139,7 +139,7 @@ fetch_manifest() {
 
 		if [[ $attempt -lt $max ]]; then
 			echo -e "${YELLOW}Fetch failed, retrying in ${RETRY_DELAY}s...${NORMAL}" >&2
-			sleep $RETRY_DELAY
+			sleep "$RETRY_DELAY"
 			((attempt++))
 		else
 			echo -e "${RED}Error: Failed to fetch manifest after $max attempts${NORMAL}" >&2
@@ -206,7 +206,7 @@ download_file() {
 		fi
 
 		if [[ $attempt -lt $max ]]; then
-			sleep $RETRY_DELAY
+			sleep "$RETRY_DELAY"
 			((attempt++))
 		else
 			echo -e "      ${RED}Download failed after $max attempts${NORMAL}"

@@ -202,7 +202,7 @@ repoint_support_md() {
 }
 
 # Extract "org repo" from the git origin remote, in any supported URL form.
-# Returns 1 when there is no origin remote or its URL is unparseable.
+# Returns 1 when there is no origin remote or its URL is unparsable.
 origin_org_repo() {
 	local url
 	url=$(git remote get-url origin 2>/dev/null) || return 1

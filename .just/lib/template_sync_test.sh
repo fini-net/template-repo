@@ -446,7 +446,7 @@ security_boundary_selftest() {
 # instead of completing. Applies the v10.6 harness_selftest precedent
 # to the guard. The version-drift guard rides the same sandboxes with
 # synthetic version pairs - its red paths (a stale '# PR create'
-# header, the notes-less derived-repo skip, an unparseable pair) are
+# header, the notes-less derived-repo skip, an unparsable pair) are
 # pinned here too (Claude review of #442). Reports through the same
 # passed/failed counters as a fixture.
 guard_selftest() {
@@ -591,7 +591,7 @@ guard_selftest() {
 	# must fail generation with a pointed report; a derived-repo
 	# sandbox without RELEASE_NOTES.md must skip silently (the skip is
 	# by design - the notes file is not CHECKSUMS-tracked); and an
-	# unparseable pair warns without blocking, so a future format
+	# unparsable pair warns without blocking, so a future format
 	# change degrades loudly, not fatally
 	sb=$(new_guard_sandbox version_drift)
 	sed -i.tmp -E 's/^# PR create v[0-9.]+/# PR create v0.1/' "$sb/.just/gh-process.just"
@@ -607,11 +607,11 @@ guard_selftest() {
 	expect_rc 0 "version-missing-notes: derived-repo shape must generate"
 	expect_err_empty "version-missing-notes"
 
-	sb=$(new_guard_sandbox version_unparseable)
+	sb=$(new_guard_sandbox version_unparsable)
 	printf '# no version header here\n' >"$sb/.just/gh-process.just"
 	run_guard "$sb"
-	expect_rc 0 "version-unparseable: warn, do not block"
-	expect_err 'skipping version drift check' "version-unparseable: missing the skip warning"
+	expect_rc 0 "version-unparsable: warn, do not block"
+	expect_err 'skipping version drift check' "version-unparsable: missing the skip warning"
 
 	rm -rf "$root"
 
