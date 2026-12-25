@@ -1436,14 +1436,14 @@
 ]},
     ".just/lib/coverage_remap.sh": {"versions": [
         {
-          "checksum": "9ad4374ef789aa8551f6cc3d96d57e7072bb4bb273873329f483dac500da9b7a",
+          "checksum": "3e3185e6398f3f6cab73a2be648ae5093abc1a76a866b817c96ec98f0a247211",
           "version": "v12.9",
           "is_latest": true
         }
 ]},
     ".just/lib/coverage_remap_test.sh": {"versions": [
         {
-          "checksum": "b44969403d25dffa5840bcd8f6eea5f2521864583c17e21cdfdaa96143bd9e93",
+          "checksum": "1f2ab248dcd89da8832f07688390a72a987dee423d6140f51011fb604c08fefa",
           "version": "v12.9",
           "is_latest": true
         }
