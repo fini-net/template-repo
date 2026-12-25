@@ -35,9 +35,15 @@
 ]},
     ".just/clean-template.just": {"versions": [
         {
+          "checksum": "d602f308230c522d751d6d645986b0ffbcb8c989ba348d322e7bbb1a73c2e683",
+          "version": "v12.9",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "c401808f482368ec01493dc9c37ad28724c166735c70a0c9d24e5e81c7a9cc89",
           "version": "v12.5",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -399,9 +405,15 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
+          "checksum": "e6fe9a0c3fe3f62a354f871fc0759605b2a61c8f5a549feb0bef6688fd8ac074",
+          "version": "v12.9",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "34e842b53a2dc0d9751ab9da32c4543e072ecb99dfd29209ab92d825d2aaaf1d",
           "version": "v12.8",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1245,9 +1257,15 @@
 ]},
     ".just/testing.just": {"versions": [
         {
+          "checksum": "9e22eeda478b7adae72fd0850f4a5b22e3f2d1f29ea633ad5c62c23a617e6d29",
+          "version": "v12.9",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "24e94ab43fb0b164e3030da017d10a3dc7fac0085db493fd98f03940454ba59e",
           "version": "v12.3",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1416,6 +1434,20 @@
           "is_latest": false
         }
 ]},
+    ".just/lib/coverage_remap.sh": {"versions": [
+        {
+          "checksum": "862cc55f153c521b268d2a21dc247afda331f14624cdbe2f13fd164ebb797e61",
+          "version": "v12.9",
+          "is_latest": true
+        }
+]},
+    ".just/lib/coverage_remap_test.sh": {"versions": [
+        {
+          "checksum": "5370596959bb957abb60d2c06ac26950f4158dd59b453f6f532b9925f67a64c2",
+          "version": "v12.9",
+          "is_latest": true
+        }
+]},
     ".just/lib/cue_sync.awk": {"versions": [
         {
           "checksum": "2bc448ad42b0760cabeb22f6daf9564ea26c32f4cc1957a719d4d0cf2e6c3ec2",
@@ -1474,9 +1506,15 @@
 ]},
     ".just/lib/generate_checksums.sh": {"versions": [
         {
+          "checksum": "4a98c9bbcc75a615f00502153b2e0c6e3131d3c042d43ca3bb4a254f97413d61",
+          "version": "v12.9",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "a15693f3ea8f9f7b7625aa8c8f2723fff7b0311094ca3da7dc8eb0fe37add860",
           "version": "v12.6",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1928,6 +1966,20 @@
           "is_latest": false
         }
 ]},
+    ".just/lib/tracked_file_bytes.sh": {"versions": [
+        {
+          "checksum": "be72f490bcba6ec0bb3b910b2900841e4760f0a19fa4310d92d6ac7c6e7d3f0b",
+          "version": "v12.9",
+          "is_latest": true
+        }
+]},
+    ".just/lib/tracked_file_bytes_test.sh": {"versions": [
+        {
+          "checksum": "042b245acd7378cf09704e2068faa929e7903581a198b70d5b5b1129bffb2d6e",
+          "version": "v12.9",
+          "is_latest": true
+        }
+]},
     ".just/lib/update_pr_body.sh": {"versions": [
         {
           "checksum": "dbde133ce275a242e971d56149109f91fe1a5aac5ade1a081e3ac1c586d96ba4",
@@ -2008,6 +2060,10 @@
     ".just/lib/generate_checksums.sh",
     ".just/lib/checksums_preview.sh",
     ".just/lib/reclean_test.sh",
+    ".just/lib/tracked_file_bytes.sh",
+    ".just/lib/tracked_file_bytes_test.sh",
+    ".just/lib/coverage_remap.sh",
+    ".just/lib/coverage_remap_test.sh",
     ".just/test",
     ".github/workflows/pr-body-tests.yml",
     ".github/workflows/checksums-verify.yml",
