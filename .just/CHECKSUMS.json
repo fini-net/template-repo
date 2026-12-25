@@ -994,7 +994,7 @@
 ]},
     ".just/hooks.just": {"versions": [
         {
-          "checksum": "a2b3663ad94f3dc61e85a23fc689d5323731ca486cfc5a35c397847894e66fbe",
+          "checksum": "065d86e9034f31bdca1a27a88a1ae2c8545fdf5b720ac8631e4918d7265cd82e",
           "version": "v12.6",
           "is_latest": true
         }
@@ -1565,7 +1565,7 @@
 ]},
     ".just/lib/hooks_test.sh": {"versions": [
         {
-          "checksum": "58a3ef3b75a4d4af637fad23e41244785b258a0414d326aa997b56369d038370",
+          "checksum": "9aed39cf28ac9dd590f024baa0f4544062fd0c516b7afdd050d6fd75cd2b915d",
           "version": "v12.6",
           "is_latest": true
         }
