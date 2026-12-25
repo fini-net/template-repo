@@ -1,0 +1,4 @@
+import? '.just/template-sync.just'
+
+hello:
+    echo hello

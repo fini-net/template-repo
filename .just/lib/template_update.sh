@@ -22,6 +22,12 @@ MANIFEST_FILE=$(mktemp)
 readonly MANIFEST_FILE
 readonly MAX_RETRIES=3
 readonly RETRY_DELAY=2
+# The template's release notes, for the "What's new" summary (#517). Read
+# from the network, so every line printed from it goes through
+# sanitize_for_display
+readonly RELEASE_NOTES_URL="$TEMPLATE_URL/.just/RELEASE_NOTES.md"
+readonly RELEASE_NOTES_WEB="https://github.com/fini-net/template-repo/blob/main/.just/RELEASE_NOTES.md"
+RELEASE_NOTES_FILE=""
 
 # Counters
 updated_count=0
@@ -30,14 +36,27 @@ skipped_current_count=0
 skipped_cleaned_count=0
 downloaded_new_count=0
 failed_count=0
+# Current .just/lib/*.sh files whose +x bit this run restored (#508)
+mode_fixed_count=0
+# Cleaned-by-clean_template files still on disk, left alone (#509)
+cleaned_present_count=0
 # Justfile import lines (#500)
 imports_added_count=0
 imports_missing_count=0
 # Set when this sync replaces this script itself (see note_self_update)
 script_updated=false
+# The version range the updated files moved through, and the files that
+# arrived new, for the "What's new" summary (#517)
+from_version=""
+to_version=""
+new_files=""
 
 # The manifest path of this script
 readonly SELF_PATH=".just/lib/template_update.sh"
+# Set in the environment of the new copy a self-updating run hands off to
+# (#515). A run that finds it set never hands off again, so a script that
+# replaced itself on every run cannot loop
+readonly HANDOFF_ENV="TEMPLATE_UPDATE_HANDOFF"
 # The names just searches for, in just's order
 readonly -a JUSTFILE_NAMES=(justfile Justfile .justfile)
 # The root justfile this run works on: the first of JUSTFILE_NAMES present
@@ -70,10 +89,16 @@ readonly JUST_IMPORT_RE='^import\??[[:space:]]*(.)(\./)*(\.just/.*)$'
 # the same as for imports: an indented line is recipe text. The text after
 # `skip` is read by skip_marker_names, never interpolated into a pattern
 readonly IMPORT_SKIP_RE='^#[[:space:]]*update_from_template:[[:space:]]*skip[[:space:]]+(.+)$'
-# Set by scan_justfile_imports
-module_imported=false
-module_skipped=false
+# Set by scan_justfile_imports (#516: one read of the justfile serves every
+# module). Both lists are newline-delimited with a newline on each side of
+# every entry, so a membership test is a substring test for "\n<path>\n"
+# (bash 3.2 has no associative arrays)
+justfile_imports=$'\n'
+justfile_skips=$'\n'
 import_anchor_line=0
+# The line ending of the justfile's anchor line: $'\r' for a CRLF justfile,
+# so the lines add_justfile_imports writes match their neighbours
+justfile_eol=""
 
 # Check dependencies
 check_dependencies() {
@@ -239,10 +264,22 @@ process_file() {
 		if download_file "$filepath" "$latest_checksum"; then
 			echo -e "      ${GREEN}Downloaded successfully${NORMAL}"
 			((downloaded_new_count++)) || true
+			new_files+="$filepath"$'\n'
 			note_self_update "$filepath"
 		else
 			((failed_count++)) || true
 		fi
+		return
+	fi
+
+	# A cleaned file that is still on disk is debris clean_template should
+	# have removed (pre-#465 forks still carry generate_checksums.sh).
+	# Refreshing it would keep the debris alive and, for that script, turn
+	# super-linter's EDITORCONFIG check red downstream (#509). Leave it
+	# alone and point at reclean, the tool with the authority to remove it
+	if [[ "$is_cleaned" == true ]]; then
+		echo -e "  ${YELLOW}⚠${NORMAL} $filepath - removed by clean_template but still present; run 'just reclean'"
+		((cleaned_present_count++)) || true
 		return
 	fi
 
@@ -252,6 +289,20 @@ process_file() {
 
 	# Check if already at latest
 	if [[ "$local_checksum" == "$latest_checksum" ]]; then
+		# The +x bit is reconciled even when the content is current (#508):
+		# chmod only happens in download_file, so a script that a pre-v11.5
+		# updater delivered without the bit would otherwise stay 644 for
+		# good, and super-linter's BASH_EXEC fails it
+		if [[ "$filepath" == .just/lib/*.sh && ! -x "$filepath" ]]; then
+			if chmod +x "$filepath"; then
+				echo -e "  ${GREEN}✓${NORMAL} $filepath - already at latest, made executable"
+				((mode_fixed_count++)) || true
+			else
+				echo -e "  ${RED}✗${NORMAL} $filepath - already at latest, but chmod +x failed"
+				((failed_count++)) || true
+			fi
+			return
+		fi
 		echo -e "  ${GREEN}✓${NORMAL} $filepath - already at latest${NORMAL}"
 		((skipped_current_count++)) || true
 		return
@@ -285,29 +336,56 @@ process_file() {
 	if download_file "$filepath" "$latest_checksum"; then
 		echo -e "      ${GREEN}Updated successfully${NORMAL}"
 		((updated_count++)) || true
+		note_version_range "$matched_version" "$latest_version"
 		note_self_update "$filepath"
 	else
 		((failed_count++)) || true
 	fi
 }
 
+# Print a sort key for a vX.Y version string, or nothing for a string of
+# another shape (the caller then ignores it). 10# keeps a leading zero from
+# reading as octal
+version_key() {
+	if [[ "$1" =~ ^v([0-9]+)\.([0-9]+)$ ]]; then
+		printf '%06d%06d\n' "$((10#${BASH_REMATCH[1]}))" "$((10#${BASH_REMATCH[2]}))"
+	fi
+}
+
+# Widen the version range the updated files moved through (#517): the
+# lowest version any file was updated from, the highest any was updated to
+note_version_range() {
+	local from_key to_key
+	from_key=$(version_key "$1")
+	to_key=$(version_key "$2")
+	[[ -n "$from_key" && -n "$to_key" ]] || return 0
+	if [[ -z "$from_version" || "$from_key" < "$(version_key "$from_version")" ]]; then
+		from_version="$1"
+	fi
+	if [[ -z "$to_version" || "$to_key" > "$(version_key "$to_version")" ]]; then
+		to_version="$2"
+	fi
+	return 0
+}
+
 # Record that this sync replaced the running script (#500). download_file
 # renames the new file over the path, and bash keeps reading the old inode
-# to the end of the run, so whatever the new copy does differently first
-# happens on the NEXT sync. The summary says so instead of leaving that
-# first run silently on the old behavior
+# to the end of the run, so this run goes on with the logic it started
+# with. main hands off to the new copy for one more pass (#515), so the new
+# logic runs in the same sync instead of on the next one
 note_self_update() {
 	[[ "$1" == "$SELF_PATH" ]] && script_updated=true
 	return 0
 }
 
-# Does the text after `skip` in a skip-marker line ($1) name the module
-# path $2? The path is the first whitespace-delimited word, with or
-# without a matching pair of quotes around it, and has to equal the module
-# path as a whole string. Only called for a line that matched IMPORT_SKIP_RE
+# The module path a skip-marker line names, from the text after `skip`
+# ($1): the first whitespace-delimited word, with or without a matching
+# pair of quotes around it. Sets skip_marker_path; a module counts as
+# skipped only when this equals its path as a whole string. Only called for
+# a line that matched IMPORT_SKIP_RE. Always returns 0
+skip_marker_path=""
 skip_marker_names() {
 	local text="$1"
-	local module="$2"
 	text="${text%%[[:space:]]*}"
 	case "$text" in
 		"'"*"'" | '"'*'"')
@@ -315,8 +393,8 @@ skip_marker_names() {
 			text="${text%?}"
 			;;
 	esac
-	[[ "$text" == "$module" ]] && return 0
-	return 1
+	skip_marker_path="$text"
+	return 0
 }
 
 # Find the justfile: JUSTFILE is the first of JUSTFILE_NAMES present, or
@@ -333,16 +411,17 @@ find_justfile() {
 	return 0
 }
 
-# Is the manifest module path $2 imported by justfile $1, is it named by a
-# skip marker there, and after which line would new import lines go? Sets
-# module_imported, module_skipped and import_anchor_line, and always
-# returns 0 (the callers test the globals - a non-zero status here would end
-# the run under set -e). Call it without $2 to only find the anchor.
+# Read justfile $1 once (#516) and record what every caller needs: the
+# normalized .just/ paths it imports (justfile_imports), the module paths
+# its skip markers name (justfile_skips), the line new import lines go
+# after (import_anchor_line, 0 when there is no .just/ import) and that
+# line's ending (justfile_eol). Always returns 0 (the callers test the
+# globals - a non-zero status here would end the run under set -e).
 #
 # Every spelling just accepts for the same file counts as imported
 # (checked against just 1.59.0): import or import?, single or double
 # quotes, a space after the keyword or none, a trailing comment, and a
-# leading ./ or /./ segment. The match is deliberately generous: a module
+# leading ./ or /./ segments. The match is deliberately generous: a module
 # read as "already imported" is never added a second time, and importing
 # one module twice makes just refuse the whole justfile.
 #
@@ -352,26 +431,30 @@ find_justfile() {
 # file name, so '.just/*.just' imports nothing)
 scan_justfile_imports() {
 	local justfile="$1"
-	local module="${2:-}"
-	local line n=0 rest path
-	module_imported=false
-	module_skipped=false
+	local line n=0 rest path last_line=""
+	justfile_imports=$'\n'
+	justfile_skips=$'\n'
 	import_anchor_line=0
+	justfile_eol=""
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		((n += 1))
-		if [[ -n "$module" && "$line" =~ $IMPORT_SKIP_RE ]]; then
-			skip_marker_names "${BASH_REMATCH[1]}" "$module" && module_skipped=true
+		last_line="$line"
+		if [[ "$line" =~ $IMPORT_SKIP_RE ]]; then
+			skip_marker_names "${BASH_REMATCH[1]}"
+			[[ -z "$skip_marker_path" ]] || justfile_skips+="$skip_marker_path"$'\n'
 		fi
 		[[ "$line" =~ $JUST_IMPORT_RE ]] || continue
 		case "${BASH_REMATCH[1]}" in
 			"'" | '"') ;;
 			*) continue ;;
 		esac
-		# New import lines follow the last column-0 import of a .just/ path
+		# New import lines follow the last column-0 import of a .just/ path,
+		# with the same line ending
 		import_anchor_line=$n
-		[[ -n "$module" ]] || continue
+		justfile_eol=""
+		[[ "$line" != *$'\r' ]] || justfile_eol=$'\r'
 		# The path is the text up to the closing quote, so a trailing
-		# comment is left out
+		# comment (and a CRLF line's \r) is left out
 		rest="${BASH_REMATCH[3]}"
 		path="${rest%%"${BASH_REMATCH[1]}"*}"
 		# Drop a leading ./ and /./ segments. Prefix/suffix expansion
@@ -383,8 +466,13 @@ scan_justfile_imports() {
 		while [[ "$path" == */./* ]]; do
 			path="${path%%/./*}/${path#*/./}"
 		done
-		[[ "$path" == "$module" ]] && module_imported=true
+		justfile_imports+="$path"$'\n'
 	done < "$justfile"
+	# No .just/ import to follow: new lines go at the end, and take the
+	# last line's ending
+	if [[ "$import_anchor_line" -eq 0 && "$last_line" == *$'\r' ]]; then
+		justfile_eol=$'\r'
+	fi
 	return 0
 }
 
@@ -392,9 +480,11 @@ scan_justfile_imports() {
 # last column-0 import of a .just/ path, or at the end of a justfile that
 # has none. Every line is rewritten with a line terminator, so a justfile
 # that lacked its final newline gets one and a new line cannot be glued
-# onto the last recipe. The lines come from check_justfile_imports alone
-# and name only plain module names (MODULE_NAME_RE), so nothing from the
-# manifest can carry a quote or a newline into the justfile.
+# onto the last recipe. A CRLF justfile gets CRLF new lines (#516). The
+# lines come from check_justfile_imports alone and name only plain module
+# names (MODULE_NAME_RE), so nothing from the manifest can carry a quote or
+# a newline into the justfile. Uses the globals scan_justfile_imports set
+# for this justfile.
 #
 # The new text is written through the justfile's inode (cat >), the way
 # reclean's import strip does it, so the file keeps its mode. A failed write
@@ -407,12 +497,15 @@ add_justfile_imports() {
 
 	while IFS= read -r line; do
 		[[ -n "$line" ]] || continue
-		add+=("$line")
+		add+=("${line}${justfile_eol}")
 	done <<< "$new_lines"
+	# Nothing to add: the justfile is left untouched. This also keeps the
+	# empty-array expansions below off bash 3.2, where "${add[@]}" of an
+	# empty array is an unbound-variable error under set -u (#516)
+	[[ ${#add[@]} -gt 0 ]] || return 0
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		lines+=("$line")
 	done < "$justfile"
-	scan_justfile_imports "$justfile"
 
 	for ((i = 0; i < ${#lines[@]}; i++)); do
 		out+=("${lines[$i]}")
@@ -423,7 +516,7 @@ add_justfile_imports() {
 	# No .just/ import to follow (anchor 0): the lines go at the end
 	[[ "$import_anchor_line" -gt 0 ]] || out+=("${add[@]}")
 
-	if ! printf '%s\n' "${out[@]}" > "${justfile}.tmp"; then
+	if ! printf '%s\n' ${out[@]+"${out[@]}"} > "${justfile}.tmp"; then
 		echo -e "      ${RED}could not write ${justfile}.tmp${NORMAL}"
 		return 1
 	fi
@@ -463,6 +556,8 @@ check_justfile_imports() {
 	local response=""
 
 	find_justfile
+	# One read of the justfile serves every module below (#516)
+	[[ -z "$JUSTFILE" ]] || scan_justfile_imports "$JUSTFILE"
 
 	while IFS= read -r -d '' filepath; do
 		# process_file already reported a key that is not a safe path
@@ -471,9 +566,8 @@ check_justfile_imports() {
 		[[ -f "$filepath" ]] || continue
 		((present += 1))
 		[[ -f "$JUSTFILE" ]] || continue
-		scan_justfile_imports "$JUSTFILE" "$filepath"
-		[[ "$module_imported" == false ]] || continue
-		[[ "$module_skipped" == false ]] || continue
+		[[ "$justfile_imports" != *$'\n'"$filepath"$'\n'* ]] || continue
+		[[ "$justfile_skips" != *$'\n'"$filepath"$'\n'* ]] || continue
 		name="${filepath#.just/}"
 		name="${name%.just}"
 		if [[ ! "$name" =~ $MODULE_NAME_RE ]]; then
@@ -536,9 +630,59 @@ check_justfile_imports() {
 	fi
 }
 
+# Report what this sync changed in words, not only which files (#517):
+# derived repos have no RELEASE_NOTES.md of their own (clean_template
+# removes it), so a sync PR body or a CLAUDE.md module list has nothing to
+# work from otherwise. Prints the template's release-note headings for the
+# versions the updated files moved through (from_version exclusive,
+# to_version inclusive) and the files that arrived new. Every failure here
+# is a note, never an error: the sync itself already succeeded
+print_whats_new() {
+	local line ver title key from_key to_key shown=0
+	[[ -n "$from_version" || -n "$new_files" ]] || return 0
+
+	echo
+	echo "What's new:"
+	if [[ -n "$from_version" && -n "$to_version" ]]; then
+		from_key=$(version_key "$from_version")
+		to_key=$(version_key "$to_version")
+		echo "  template release notes from $from_version to $to_version:"
+		if RELEASE_NOTES_FILE=$(mktemp) \
+			&& curl -sSL -f --max-time 20 "$RELEASE_NOTES_URL" -o "$RELEASE_NOTES_FILE" 2>/dev/null; then
+			while IFS= read -r line || [[ -n "$line" ]]; do
+				[[ "$line" =~ ^###[[:space:]]+(v[0-9]+\.[0-9]+)[[:space:]]+-[[:space:]]+(.*)$ ]] || continue
+				ver="${BASH_REMATCH[1]}"
+				title="${BASH_REMATCH[2]}"
+				key=$(version_key "$ver")
+				[[ "$key" > "$from_key" && ! "$key" > "$to_key" ]] || continue
+				# Network text: no control bytes, printed with %s
+				printf '    %s - %s\n' "$ver" "$(sanitize_for_display "$title")"
+				((shown += 1))
+			done < "$RELEASE_NOTES_FILE"
+			[[ "$shown" -gt 0 ]] || echo "    (no release-note entries found for that range)"
+		else
+			echo "    (could not fetch the release notes)"
+		fi
+		echo "    $RELEASE_NOTES_WEB"
+	fi
+	if [[ -n "$new_files" ]]; then
+		echo "  new files:"
+		while IFS= read -r line; do
+			[[ -n "$line" ]] || continue
+			if [[ "$line" =~ $MODULE_PATH_RE ]]; then
+				printf '    %s (new module - add it to any module list in your docs, such as CLAUDE.md)\n' "$line"
+			else
+				printf '    %s\n' "$line"
+			fi
+		done <<< "$new_files"
+	fi
+	return 0
+}
+
 # Cleanup
 cleanup() {
 	rm -f "$MANIFEST_FILE"
+	[[ -z "$RELEASE_NOTES_FILE" ]] || rm -f "$RELEASE_NOTES_FILE"
 	# Clean up any orphaned backup files older than 7 days
 	find .just -name '*.pre-update-backup' -mtime +7 -delete 2>/dev/null || true
 }
@@ -547,6 +691,8 @@ trap cleanup EXIT
 
 # Main execution
 main() {
+	local handoff=false
+
 	echo -e "${BLUE}Checking for template updates...${NORMAL}"
 	echo
 
@@ -562,22 +708,46 @@ main() {
 		process_file "$filepath"
 	done < <(jq -j '.files | keys[] | . + "\u0000"' "$MANIFEST_FILE")
 
-	# A module this sync delivers is unreachable until justfile imports it
-	check_justfile_imports
+	# This sync replaced the running script (#515): hand off to the new copy
+	# for one more pass, unless the files did not all arrive or this run is
+	# already the pass handed off to (the loop guard)
+	if [[ "$script_updated" == true && "$failed_count" -eq 0 && -z "${!HANDOFF_ENV:-}" ]]; then
+		handoff=true
+	fi
+
+	# A module this sync delivers is unreachable until justfile imports it.
+	# On a handoff the new copy does this check instead, so an answer piped
+	# into the recipe is still unread when the new copy prompts for it
+	[[ "$handoff" == true ]] || check_justfile_imports
 
 	# Print summary
 	echo
 	echo "Summary:"
 	[[ $updated_count -gt 0 ]] && echo -e "  ${GREEN}Updated: $updated_count file(s)${NORMAL}"
 	[[ $downloaded_new_count -gt 0 ]] && echo -e "  ${BLUE}Downloaded (new): $downloaded_new_count file(s)${NORMAL}"
+	[[ $mode_fixed_count -gt 0 ]] && echo -e "  ${GREEN}Made executable: $mode_fixed_count file(s)${NORMAL}"
 	[[ $skipped_modified_count -gt 0 ]] && echo -e "  ${YELLOW}Skipped (modified): $skipped_modified_count file(s)${NORMAL}"
 	[[ $skipped_cleaned_count -gt 0 ]] && echo -e "  ${BLUE}Skipped (cleaned): $skipped_cleaned_count file(s)${NORMAL}"
+	[[ $cleaned_present_count -gt 0 ]] && echo -e "  ${YELLOW}Cleaned but still present: $cleaned_present_count file(s) - run 'just reclean'${NORMAL}"
 	[[ $skipped_current_count -gt 0 ]] && echo "  Already current: $skipped_current_count file(s)"
 	[[ $failed_count -gt 0 ]] && echo -e "  ${RED}Failed: $failed_count file(s)${NORMAL}"
 	[[ $imports_added_count -gt 0 ]] && echo -e "  ${GREEN}Import lines added to $JUSTFILE: $imports_added_count${NORMAL}"
 	[[ $imports_missing_count -gt 0 ]] && echo -e "  ${YELLOW}Import lines still missing: $imports_missing_count (add them by hand - see above)${NORMAL}"
 
-	# The new copy of this script only runs on the next sync (#500)
+	print_whats_new
+
+	if [[ "$handoff" == true ]]; then
+		echo
+		echo -e "${BLUE}→${NORMAL} $SELF_PATH changed during this sync - running the new copy"
+		echo
+		# A child, not exec, so this run's EXIT trap still removes its temp
+		# files. The new copy's exit status is the sync's
+		local rc=0
+		env "$HANDOFF_ENV=1" "$BASH" "$SELF_PATH" "$@" || rc=$?
+		exit "$rc"
+	fi
+	# No handoff although the script changed: a failed file, or this is
+	# already the handed-off pass
 	if [[ "$script_updated" == true ]]; then
 		echo
 		echo -e "  ${BLUE}note:${NORMAL} $SELF_PATH changed during this sync - this run used the copy of the script it started with"

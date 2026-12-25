@@ -1,0 +1,2 @@
+→ .just/lib/template_update.sh changed during this sync - running the new copy
+fixture: new copy read 'y'

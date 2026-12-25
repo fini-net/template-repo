@@ -1,0 +1,3 @@
+.just/lib/generate_checksums.sh - removed by clean_template but still present; run 'just reclean'
+Cleaned but still present: 1 file(s) - run 'just reclean'
+Template sync complete

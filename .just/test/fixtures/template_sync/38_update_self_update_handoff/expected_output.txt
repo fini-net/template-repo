@@ -1,0 +1,4 @@
+.just/lib/template_update.sh - updating v11.5 → v12.4
+Updated successfully
+→ .just/lib/template_update.sh changed during this sync - running the new copy
+fixture: new copy ran, handoff=1

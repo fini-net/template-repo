@@ -5,6 +5,7 @@ import './.just/d.just'
 import? '.just/./e.just'
 import ".just/f.just"
 import?'.just/g.just'
+import '.just/././h.just'
 
 hello:
     echo hello

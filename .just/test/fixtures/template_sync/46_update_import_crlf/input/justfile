@@ -1,0 +1,4 @@
+import '.just/a.just'
+
+hello:
+    echo hello

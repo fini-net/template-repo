@@ -156,8 +156,12 @@ _checksums_autoregen:
 # sync is asked too. Declining prints the lines to add by hand and exits 1,
 # the way a declined reclean fix does; a justfile comment
 # `# update_from_template: skip .just/<name>.just` says a module is left
-# unimported on purpose. A run that replaces template_update.sh itself keeps
-# using the copy of the script it started with, and the summary says so.
+# unimported on purpose. A run that replaces template_update.sh itself hands
+# off to the new copy for one more pass (#515), which also does the import
+# check, so the new logic runs in the same sync. The sync also restores the
+# +x bit on current .just/lib/*.sh files (#508), leaves cleaned-file debris
+# alone and points at `just reclean` (#509), and ends with a "What's new"
+# list of release-note headings and new files (#517).
 
 # Update .just modules from template-repo (derived repos only)
 [group('Template Maintenance')]

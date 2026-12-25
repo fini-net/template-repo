@@ -1,0 +1,9 @@
+What's new:
+template release notes from v12.2 to v12.5:
+v12.5 - five is the newest version a file moved to (2026-12-24)
+v12.4 - four is inside the range (2026-12-13)
+v12.3 - three is inside the range (2026-12-13)
+https://github.com/fini-net/template-repo/blob/main/.just/RELEASE_NOTES.md
+new files:
+.just/c.just (new module - add it to any module list in your docs, such as CLAUDE.md)
+Template sync complete

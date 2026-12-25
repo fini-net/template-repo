@@ -23,6 +23,9 @@
 # Git uses "last match wins" for shared attributes, so eol=crlf persists
 # even though *.md comes after (it doesn't set eol)
 .just/test/fixtures/pr_bodies/14_crlf_body/input.md text eol=crlf
+# CRLF justfiles for the template_update.sh import check (#516)
+.just/test/fixtures/template_sync/46_update_import_crlf/input/justfile text eol=crlf
+.just/test/fixtures/template_sync/46_update_import_crlf/expected_state/justfile text eol=crlf
 *.md       text diff=markdown
 *.mdx      text diff=markdown
 *.tex      text diff=tex
