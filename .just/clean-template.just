@@ -327,6 +327,29 @@ _remove_template_files: _on_a_branch
         rm -f ".just/lib/hooks_test.sh"
     fi
 
+    # Remove the tracked-file byte-stability guard and its harness -
+    # the Checksums Verification workflow that runs it is template-only
+    # and is removed above (#513)
+    if [[ -f ".just/lib/tracked_file_bytes.sh" ]]; then
+        echo "Removing .just/lib/tracked_file_bytes.sh"
+        rm -f ".just/lib/tracked_file_bytes.sh"
+    fi
+    if [[ -f ".just/lib/tracked_file_bytes_test.sh" ]]; then
+        echo "Removing .just/lib/tracked_file_bytes_test.sh"
+        rm -f ".just/lib/tracked_file_bytes_test.sh"
+    fi
+
+    # Remove the coverage remap and its harness - only the template's
+    # coverage recipe (testing.just, removed above) calls it (#514)
+    if [[ -f ".just/lib/coverage_remap.sh" ]]; then
+        echo "Removing .just/lib/coverage_remap.sh"
+        rm -f ".just/lib/coverage_remap.sh"
+    fi
+    if [[ -f ".just/lib/coverage_remap_test.sh" ]]; then
+        echo "Removing .just/lib/coverage_remap_test.sh"
+        rm -f ".just/lib/coverage_remap_test.sh"
+    fi
+
     # Remove the template-only manifest generator - it walks
     # template-repo's git history, which derived repos don't have, so
     # forcing it there would mint a bogus local CHECKSUMS.json (undoing
