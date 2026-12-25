@@ -26,7 +26,10 @@
 # Hits are summed per line across every input, the valid lines are the
 # union, and the rates are recomputed. Line numbers carry over because
 # every copy the harnesses make is either verbatim or edited one line
-# for one line (the MANIFEST_FILE pin, the CLEANED_FILES typo seds).
+# for one line (the MANIFEST_FILE pin, the CLEANED_FILES typo sed -
+# both carry a comment saying so in template_sync_test.sh). --require
+# catches a mapping that stops matching, not a skewed one, so that
+# one-for-one rule is the contract.
 #
 # --require NAME is the drift guard: the script fails, naming NAME,
 # when NAME has no covered line after the remap. If the harnesses ever
@@ -87,13 +90,16 @@ for input in "$@"; do
 done
 
 # The files a class may be credited to: everything in DIR except the
-# test harnesses, which the report leaves out on purpose
+# test harnesses, which the report leaves out on purpose. Newline
+# separated, so a name with a space survives the awk split. It reaches
+# awk through the environment: -v rejects a newline in BSD awk and
+# would escape-process a backslash
 known=""
 for path in "$LIB_DIR"/*; do
 	[[ -f "$path" ]] || continue
 	name="${path##*/}"
 	[[ "$name" == *_test.sh ]] && continue
-	known+="$name "
+	known+="$name"$'\n'
 done
 
 work="$(mktemp -d)"
@@ -102,9 +108,9 @@ trap 'rm -rf "$work"' EXIT
 # Stage 1: one "name<TAB>line<TAB>hits" record per mapped line. kcov
 # writes one <source> per report and filenames relative to it (an
 # absolute filename is taken as is)
-awk -v known="$known" '
+REMAP_KNOWN="$known" awk '
 	BEGIN {
-		n = split(known, list, " ")
+		n = split(ENVIRON["REMAP_KNOWN"], list, "\n")
 		for (i = 1; i <= n; i++) ok[list[i]] = 1
 	}
 	FNR == 1 { source = ""; mapped = "" }

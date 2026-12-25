@@ -230,6 +230,13 @@ want_out "::error::1 tracked file(s) would be rewritten by pre-commit fixers"
 want_out "::notice::Strip trailing whitespace"
 report "GITHUB_ACTIONS=true prints annotations"
 
+new_case annotation_escaping
+put "100%,a:b.sh" 'one \n'
+check GITHUB_ACTIONS=true
+want_rc 1
+want_out "::error file=100%25%2Ca%3Ab.sh::Lines end in whitespace"
+report "annotation properties are escaped for workflow commands"
+
 new_case usage
 rc=0
 out=$("$CHECKER" 2>&1) || rc=$?

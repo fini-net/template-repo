@@ -39,7 +39,7 @@ trap 'rm -rf "$root"' EXIT
 # The library the remap credits: three production files and a harness
 lib="$root/repo/.just/lib"
 mkdir -p "$lib"
-touch "$lib/template_update.sh" "$lib/common.sh" "$lib/generate_checksums.sh" "$lib/common_test.sh"
+touch "$lib/template_update.sh" "$lib/common.sh" "$lib/generate_checksums.sh" "$lib/common_test.sh" "$lib/has space.sh"
 
 # report FILE SOURCE CLASS...: write a kcov-shaped report. Each CLASS
 # is "filename|line:hits,line:hits"
@@ -186,6 +186,15 @@ run_remap "$root/out.xml" "$root/a.xml"
 want_rc 0
 want_lines common.sh "7:2"
 check "an absolute filename is taken as is"
+
+report_xml "$root/a.xml" "/" \
+	"tmp/x/.just/lib/has space.sh|4:1" \
+	"tmp/x/.just/lib/space.sh|5:1"
+run_remap "$root/out.xml" "$root/a.xml"
+want_rc 0
+want_lines "has space.sh" "4:1"
+want_no_xml 'filename="space.sh"'
+check "a library name with a space maps whole, and its halves do not"
 
 report_xml "$root/a.xml" "/" \
 	"repo/.just/lib/common.sh|1:1,2:0"

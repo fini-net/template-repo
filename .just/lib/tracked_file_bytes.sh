@@ -49,10 +49,24 @@ fi
 annotate=false
 [[ "${GITHUB_ACTIONS:-}" == "true" ]] && annotate=true
 
+# GitHub workflow commands need %, CR and LF escaped in the message,
+# plus : and , in a property value such as file=
+escape_data() {
+	local s="${1//%/%25}"
+	s="${s//$'\r'/%0D}"
+	printf '%s' "${s//$'\n'/%0A}"
+}
+escape_property() {
+	local s
+	s="$(escape_data "$1")"
+	s="${s//:/%3A}"
+	printf '%s' "${s//,/%2C}"
+}
+
 # One finding for one file
 finding() {
 	if [[ "$annotate" == true ]]; then
-		echo "::error file=$1::$2"
+		echo "::error file=$(escape_property "$1")::$(escape_data "$2")"
 	else
 		echo "$1: $2"
 	fi

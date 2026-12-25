@@ -30,6 +30,9 @@ carry the implementation details and review history.
   instead of crashing the loop.
 - **The trailing-whitespace message says a CR counts**, so a CRLF file failing
   on every line is no longer a puzzle.
+- **Annotations are escaped for workflow commands.** A `%`, CR or LF in a
+  finding, and a `:` or `,` in its file path, are percent-encoded so GitHub
+  shows them as written (from the Claude review of #525).
 - **New `tracked_file_bytes_test.sh` suite** (`just tracked_file_bytes_test`)
   writes its fixtures at runtime with `printf`, so no committed file carries
   trailing blanks or a missing newline.
@@ -58,6 +61,13 @@ carry the implementation details and review history.
   remap fails, naming the file, when either has no covered lines after the
   mapping. The printed total now comes from the remapped report. The kcov HTML
   report still shows kcov's own view, without the credited copies.
+- **The remap credits by line number, so harness copies must stay one line for
+  one line.** The two `sed` edits that stage modified copies in
+  `template_sync_test.sh` now say so, because `--require` catches a mapping
+  that stops matching but not a skewed one. A suite that leaves no report, or
+  more than one, is now named in the recipe's error instead of only counted.
+  The library list reaches awk through the environment, so a file name with a
+  space maps whole (all from the Claude review of #525).
 - **New `coverage_remap_test.sh` suite** (`just coverage_remap_test`) drives
   the remap against small kcov-shaped reports.
 

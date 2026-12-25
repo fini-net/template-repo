@@ -531,6 +531,9 @@ guard_selftest() {
 	# Typo'd list entry: both directions in one report (the typo as
 	# listed-but-not-removed, the real path as removed-but-not-listed)
 	sb=$(new_guard_sandbox listed_not_removed)
+	# Keep this edit one line for one line: just coverage credits this
+	# copy's hits to the repo's generate_checksums.sh by line number
+	# (coverage_remap.sh, #514)
 	sed -i.tmp 's/compliance_test\.sh/complance_test.sh/' "$sb/.just/lib/generate_checksums.sh"
 	rm -f "$sb/.just/lib/generate_checksums.sh.tmp"
 	run_guard "$sb"
@@ -1529,7 +1532,11 @@ run_update_test() {
 	local escaped_workspace="${workspace//|/\\|}"
 	# template_update.sh assigns MANIFEST_FILE before the readonly mark
 	# (SC2155), so the pin targets the bare assignment line; the readonly
-	# on the next line still applies in the fixture.
+	# on the next line still applies in the fixture. The pin must stay a
+	# one-line-for-one-line substitution: just coverage credits this
+	# copy's hits to template_update.sh by line number
+	# (coverage_remap.sh, #514), so a sed that adds or drops a line
+	# would skew the report without tripping its --require guard
 	sed 's|^MANIFEST_FILE=\$(mktemp)$|MANIFEST_FILE="'"$escaped_workspace"'/manifest.json"|g' \
 		"$SCRIPT_DIR/template_update.sh" > "$test_script"
 	chmod +x "$test_script"

@@ -313,13 +313,25 @@ coverage:
     REPORT_DIR="$(dirname "$MERGED_INDEX")"
 
     # one cobertura.xml per suite run (raw/<suite>/<script>.<hash>/);
-    # each suite's kcov-merged/ stub directory holds none
+    # each suite's kcov-merged/ stub directory holds none. A suite with
+    # no report, or more than one, is named rather than counted
     RAW_REPORTS=()
-    while IFS= read -r -d '' report; do
-        RAW_REPORTS+=("$report")
-    done < <(find "$OUTDIR/raw" -path '*/kcov-merged' -prune -o -name cobertura.xml -print0)
-    if [[ ${#RAW_REPORTS[@]} -ne ${#TESTS[@]} ]]; then
-        echo "{{RED}}Error: found ${#RAW_REPORTS[@]} per-suite cobertura.xml reports for ${#TESTS[@]} suites under $OUTDIR/raw{{NORMAL}}"
+    report_problems=()
+    for test_script in "${TESTS[@]}"; do
+        suite="$(basename "$test_script" .sh)"
+        suite_reports=()
+        while IFS= read -r -d '' report; do
+            suite_reports+=("$report")
+        done < <(find "$OUTDIR/raw/$suite" -path '*/kcov-merged' -prune -o -name cobertura.xml -print0)
+        if [[ ${#suite_reports[@]} -eq 1 ]]; then
+            RAW_REPORTS+=("${suite_reports[0]}")
+        else
+            report_problems+=("$suite: ${#suite_reports[@]} cobertura.xml reports under $OUTDIR/raw/$suite, want 1")
+        fi
+    done
+    if [[ ${#report_problems[@]} -gt 0 ]]; then
+        echo "{{RED}}Error: kcov did not leave exactly one report per suite:{{NORMAL}}"
+        printf '  %s\n' "${report_problems[@]}"
         exit 1
     fi
 
@@ -333,7 +345,9 @@ coverage:
         "$OUTDIR/cobertura.xml" "${RAW_REPORTS[@]}"
 
     # overall figure from the remapped report's top-level line-rate
-    # (the kcov HTML percentages keep the unmapped view)
+    # (the kcov HTML percentages keep the unmapped view). The anchored
+    # <coverage line-rate= form is coverage_remap.sh's own writer,
+    # pinned by coverage_remap_test.sh
     RATE="$(sed -n 's/^<coverage line-rate="\([0-9.]*\)".*/\1/p' "$OUTDIR/cobertura.xml")"
     TOTAL="n/a"
     if [[ -n "$RATE" ]]; then
