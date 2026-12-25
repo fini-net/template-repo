@@ -8,6 +8,55 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v12.5 - CHECKSUMS.json maintains itself and survives the squash merge (#202) (2026-12-24)
+
+- Fixes issue [#202](https://github.com/fini-net/template-repo/issues/202)
+
+- **The manifest no longer records `commit`, `date` or `generated_at`.** A
+  squash merge rewrites all three, so every manifest minted on a branch was
+  already wrong for `main`, and the next PR's regeneration had to repoint the
+  stranded hashes. Nothing ever read them: `template_update.sh`,
+  `checksums_verify` and the Checksums Verification workflow match on
+  `checksum`, `version`, `is_latest` and `cleaned_files` only. Each entry is now
+  `checksum`, `version` and `is_latest`, and `schema_version` stays `1.0`.
+  `git log --follow -- .just/<file>` still has the per-version history.
+- **Regenerating on `main` reproduces the committed manifest byte for byte.**
+  That makes the manifest checkable by rebuilding it, and the new template-only
+  `.just/lib/checksums_preview.sh` does that before the merge: it squashes the
+  branch onto `main` in a throwaway worktree, with the PR title as the subject,
+  and runs that tree's generator.
+- **`just pr` and `just again` keep the manifest current for you.** `_pr-hook`
+  now runs `_checksums_autoregen`, which previews the squash and, when the
+  manifest that would land on `main` is stale, writes the regenerated one and
+  commits it on its own as `🔄 [just] regenerate CHECKSUMS for vX.Y`. There is
+  no manual `just checksums_generate` step anymore, though the recipe is still
+  there.
+- **Only the PR title needs the version token now.** The squash erases the
+  branch's own commits, so a review-fix commit without `gh-process vX.Y` no
+  longer mints a blank-version entry. Before it previews, the hook refuses a
+  branch that changes a tracked file when the `# PR create vX.Y` header is not
+  bumped from `main`, or when the title's first `vX.Y` token does not match it.
+- **The Checksums Verification workflow checks reproduction, not just the
+  latest checksum.** On a PR it runs the same squash preview with the PR title
+  (and runs again when the title is edited). On `main` it regenerates and
+  compares, which catches a rebase merge or a squash subject edited in the
+  GitHub UI. It still has only read access.
+- **The generator sorts in byte order (`LC_ALL=C`).** The file order in the
+  manifest used to follow the machine's locale: macOS `en_US.UTF-8` lists
+  `cue_sync_test.sh` before `cue_sync.awk`, a Linux runner the reverse. The old
+  workflow never noticed, but a byte-for-byte reproduction check on a Linux
+  runner does, so a manifest generated on a Mac failed it.
+- **Derived repos see no change.** `clean_template` removes the preview script
+  with the generator, and the hook stays silent without it.
+- **`just pr` titles a branch by its first commit even when that commit is
+  already on `main`.** `git cherry` marks such a commit with `-`, and the title
+  kept a stray `- <sha>` prefix. The new hook uses the same title extraction
+  when no PR exists yet, and both now strip either marker.
+- **The generator's version dedupe now explains its space padding** (part of
+  [#518](https://github.com/fini-net/template-repo/issues/518)). The membership
+  test pads both sides with spaces so `v1.1` cannot match inside `v1.10`. A
+  comment now says so, and the dedupe self-test fails if the padding goes.
+
 ### v12.4 - update_from_template offers the justfile import a module is missing (#500) (2026-12-13)
 
 - Fixes issue [#500](https://github.com/fini-net/template-repo/issues/500)

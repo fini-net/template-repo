@@ -2,6 +2,14 @@
 # Generate versioned checksums for .just/*.just and .just/lib/*.sh files from git history
 set -euo pipefail
 
+# Byte-order collation for every sort below. The manifest lists files in
+# sorted order, and locales disagree on it: macOS en_US.UTF-8 sorts
+# cue_sync_test.sh before cue_sync.awk, the C locale the reverse. The
+# Checksums Verification workflow regenerates on a Linux runner and
+# compares byte for byte (#202), so the order must not depend on the
+# machine that generated it
+export LC_ALL=C
+
 # shellcheck source=.just/lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -39,6 +47,7 @@ CLEANED_FILES=(
 	".just/lib/shellcheck_stamp_test.sh"
 	".just/lib/hooks_test.sh"
 	".just/lib/generate_checksums.sh"
+	".just/lib/checksums_preview.sh"
 	".just/lib/reclean_test.sh"
 	".just/test"
 	".github/workflows/pr-body-tests.yml"
@@ -163,7 +172,6 @@ fi
 cat <<EOF
 {
   "schema_version": "1.0",
-  "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "template_repo": "https://github.com/fini-net/template-repo",
   "files": {
 EOF
@@ -182,12 +190,26 @@ for filepath in "${all_files[@]}"; do
 	echo -n "\"versions\": ["
 
 	# Get all commits that touched this file, newest first
+	# Space-separated lists of what this file's walk has recorded. The
+	# membership tests below pad both sides with spaces, as in
+	# " $seen_versions " == *" $version "*, and the padding is
+	# load-bearing: without it, v1.1 matches inside v1.10 and a real
+	# version entry is silently dropped. Checksums are all 64 hex
+	# characters, so their test could not misfire that way, but it keeps
+	# the same form so a tidy-up of one does not break the other (#518)
 	seen_checksums=""
 	seen_versions=""
 	first_version=true
 	first_commit=true
 
-	while IFS='|' read -r commit_hash commit_date commit_subject; do
+	# Only the hash (to read the file at that commit) and the subject
+	# (for the vX.Y label) are read. The manifest records neither the
+	# hash nor a date, nor a generated_at stamp: a squash merge rewrites
+	# all three, so recording them made every manifest minted on a
+	# branch wrong on main (#202). Without them, regenerating on main
+	# reproduces the branch's manifest byte for byte, which is what
+	# checksums_preview.sh and the Checksums Verification workflow check
+	while IFS='|' read -r commit_hash commit_subject; do
 		# Checkout the file at this commit (to a temp location)
 		temp_file=$(mktemp)
 		if git show "$commit_hash:$filepath" >"$temp_file" 2>/dev/null; then
@@ -242,8 +264,6 @@ for filepath in "${all_files[@]}"; do
 
         {
           "checksum": "$checksum",
-          "commit": "$commit_hash",
-          "date": "$commit_date",
           "version": "$version",
           "is_latest": $is_latest
         }
@@ -251,7 +271,7 @@ EOF
 		else
 			rm -f "$temp_file"
 		fi
-	done < <(git log --format="%H|%aI|%s" --follow -- "$filepath")
+	done < <(git log --format="%H|%s" --follow -- "$filepath")
 
 	echo -n "]}"
 done

@@ -338,6 +338,14 @@ _remove_template_files: _on_a_branch
         rm -f ".just/lib/generate_checksums.sh"
     fi
 
+    # Remove the squash preview - it drives generate_checksums.sh, so it
+    # goes with it, and the _checksums_autoregen hook guards on its
+    # absence (#202)
+    if [[ -f ".just/lib/checksums_preview.sh" ]]; then
+        echo "Removing .just/lib/checksums_preview.sh"
+        rm -f ".just/lib/checksums_preview.sh"
+    fi
+
     # Remove the reclean test harness (the reclean recipe itself stays
     # in template-sync.just - it is a derived-repo tool)
     if [[ -f ".just/lib/reclean_test.sh" ]]; then

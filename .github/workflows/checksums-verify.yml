@@ -5,12 +5,17 @@ on:
   push:
     branches: [main]
   pull_request:
+    # edited: a retitled PR squashes under a different subject, so the
+    # manifest is re-checked when the title (not just the body) changes
+    types: [opened, synchronize, reopened, edited]
 
 # global permissions
 permissions: {}
 
 jobs:
   checksums-verify:
+    # skip body-only edits (just pr_update rewrites the body on every push)
+    if: github.event.action != 'edited' || github.event.changes.title != null
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -24,57 +29,51 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The generator reads every tracked file's full history, and the
+          # squash preview needs the base branch. On PRs, check out the head
+          # commit: the default merge ref's subject carries no vX.Y token
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-      - name: Verify CHECKSUMS.json matches all tracked files
+      - name: CHECKSUMS.json reproduces on main
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
 
-          CHECKSUMS_FILE=".just/CHECKSUMS.json"
-
-          if [[ ! -f "$CHECKSUMS_FILE" ]]; then
-            echo "Error: $CHECKSUMS_FILE not found"
-            exit 1
+          # #202: the manifest is deterministic (no commit hashes, dates or
+          # generation stamp), so the committed copy must equal what the
+          # generator produces on main. On a PR that is checked before the
+          # merge, by squashing the head onto the base with the PR title as
+          # the subject - exactly what the squash merge will do. On main it
+          # is checked directly, which also catches a merge whose subject
+          # was edited in the GitHub UI, or a rebase merge
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            rc=0
+            .just/lib/checksums_preview.sh --check "origin/$BASE_REF" "$PR_TITLE" >/dev/null || rc=$?
+            if [[ $rc -eq 3 ]]; then
+              echo "::error file=.just/CHECKSUMS.json::CHECKSUMS.json is not what main will regenerate after the squash"
+              echo "::notice::Run 'just again' - its _pr-hook regenerates and commits the manifest (or 'just _checksums_autoregen' on its own)"
+              exit 1
+            elif [[ $rc -ne 0 ]]; then
+              # exit 1 is almost always a squash conflict, typically another
+              # .just PR merged first (its stderr above has the details)
+              echo "::error::The squash preview failed (exit $rc) - if the log above says the branch does not squash cleanly, rebase on $BASE_REF and run 'just again'"
+              exit 1
+            fi
+          else
+            .just/lib/generate_checksums.sh >"$RUNNER_TEMP/regenerated.json"
+            if ! cmp -s .just/CHECKSUMS.json "$RUNNER_TEMP/regenerated.json"; then
+              diff -u .just/CHECKSUMS.json "$RUNNER_TEMP/regenerated.json" | head -60 || true
+              echo "::error file=.just/CHECKSUMS.json::CHECKSUMS.json on main does not match a fresh regeneration"
+              echo "::notice::Regenerate with 'just checksums_generate' in a follow-up PR (a rebase merge or an edited squash subject causes this)"
+              exit 1
+            fi
           fi
 
-          failures=0
-
-          while IFS= read -r filepath; do
-            if [[ ! -f "$filepath" ]]; then
-              echo "::error file=$filepath::Missing from repository — tracked in CHECKSUMS.json but not found locally"
-              failures=$((failures + 1))
-              continue
-            fi
-
-            latest_checksum=$(jq -r --arg fp "$filepath" \
-              '.files[$fp].versions | map(select(.is_latest == true)) | last | .checksum // empty' \
-              "$CHECKSUMS_FILE")
-
-            if [[ -z "$latest_checksum" ]]; then
-              echo "::error file=$filepath::No is_latest entry found in CHECKSUMS.json"
-              failures=$((failures + 1))
-              continue
-            fi
-
-            current_checksum=$(sha256sum "$filepath" | awk '{print $1}')
-
-            if [[ "$current_checksum" == "$latest_checksum" ]]; then
-              echo "OK: $filepath"
-            else
-              echo "::error file=$filepath::Checksum mismatch — run 'just checksums_generate'"
-              echo "  Expected (CHECKSUMS.json): $latest_checksum"
-              echo "  Actual   (current file):   $current_checksum"
-              failures=$((failures + 1))
-            fi
-          done < <(jq -r '.files | keys[]' "$CHECKSUMS_FILE")
-
-          echo ""
-          if [[ $failures -gt 0 ]]; then
-            echo "::error::$failures file(s) don't match CHECKSUMS.json"
-            echo "::notice::Run 'just checksums_generate' and commit the updated .just/CHECKSUMS.json"
-            exit 1
-          fi
-
-          echo "All $(jq '.files | length' "$CHECKSUMS_FILE") tracked files match CHECKSUMS.json"
+          echo "CHECKSUMS.json reproduces: all $(jq '.files | length' .just/CHECKSUMS.json) tracked files"
 
       - name: Tracked files are byte-stable under pre-commit fixers
         run: |
