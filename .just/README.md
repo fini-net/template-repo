@@ -35,6 +35,22 @@ a line like `# update_from_template: skip .just/copilot.just`.
 The `justfile` is found by any of the names `just` itself searches for:
 `justfile`, `Justfile`, or `.justfile`.
 
+## Writing a Sync PR
+
+Derived repos don't keep a copy of `RELEASE_NOTES.md`, so the sync summary is
+your best record of what arrived. At the end of a sync that changed something,
+`just update_from_template` prints a "What's new" section. It lists the
+template release-note headings for the versions the files moved through, links
+to the full notes, and names the files that arrived new.
+
+Use it for two things:
+
+- In the sync PR body, describe the versions the diff spans and the new
+  recipes and modules, not only the first commit's topic. Read the linked
+  release notes for the details.
+- Add new modules to any module list in the repo's own docs, such as the
+  "imports N modules" list in `CLAUDE.md`. Nothing else will remind you.
+
 ## Included Just Files
 
 ### gh-process.just - Git/GitHub Workflow Automation

@@ -8,6 +8,63 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v12.7 - update_from_template runs its own new copy, fixes modes, skips debris, says what changed (2026-12-25)
+
+- Fixes issues [#515](https://github.com/fini-net/template-repo/issues/515),
+  [#508](https://github.com/fini-net/template-repo/issues/508),
+  [#509](https://github.com/fini-net/template-repo/issues/509),
+  [#517](https://github.com/fini-net/template-repo/issues/517) and
+  [#516](https://github.com/fini-net/template-repo/issues/516)
+
+- **Behavior change: a sync that replaces `template_update.sh` hands off to
+  the new copy (#515).** Bash keeps reading the old script to the end of the
+  run, so until now the first sync after any change to the updater ran the
+  previous version's logic, and repos learned to run the recipe twice. Now,
+  once the file pass is done, the run prints its summary, says
+  `running the new copy`, and runs the new `template_update.sh` once more. That
+  second pass finds every file current and adds only the new logic. Its exit
+  status is the sync's. A `TEMPLATE_UPDATE_HANDOFF` variable set for the second
+  pass stops it from handing off again, and a first pass with a failed file
+  does not hand off at all (it prints the old "run it again" note instead).
+  The first pass skips the justfile import check when it hands off, so an
+  answer piped into the recipe (`echo y | just update_from_template`) is still
+  waiting for the new copy's prompt.
+- **The handoff starts with the updater after this one.** The sync that
+  *delivers* v12.7 still runs the copy the repo already has, so it ends the way
+  the v12.4 entry below describes: run `just update_from_template` once more.
+  From then on one run is enough.
+- **The `+x` bit is fixed on files whose content is already current (#508).**
+  Only a download used to set the bit, so a `.just/lib/*.sh` that a pre-v11.5
+  updater delivered as 644 stayed 644 once its content was current, and
+  super-linter's `BASH_EXEC` kept failing it. An already-current
+  `.just/lib/*.sh` without the bit now gets it, and the summary counts it as
+  `Made executable`.
+- **Cleaned-file debris is left alone (#509).** A file in the manifest's
+  `cleaned_files` that is still on disk (the pre-#465 `generate_checksums.sh`,
+  for one) used to be refreshed like any other file. For that script, each
+  refresh turned super-linter's `EDITORCONFIG` check red downstream. Now it's
+  never downloaded. The sync prints
+  `removed by clean_template but still present; run 'just reclean'` and counts
+  it in the summary. That is a note, not an error.
+- **"What's new" at the end of a sync (#517).** Derived repos have no
+  `RELEASE_NOTES.md` of their own, so a sync PR used to come with nothing but
+  file names. A sync that updated files now fetches the template's release
+  notes and lists the entry headings for the versions it moved through, from
+  the oldest version a file was updated from to the newest, followed by a link.
+  It also lists the files that arrived new and flags new modules as the ones to
+  add to a `CLAUDE.md` module list. A failed fetch is a one-line note.
+  `.just/README.md` describes the same step for whoever writes the sync PR.
+- **Import check hardening (#516).** The justfile is read once per sync
+  instead of once per module. `add_justfile_imports` returns early when it has
+  nothing to add and guards its array expansions, so it no longer depends on
+  its one caller to stay safe on bash 3.2 under `set -u`. A CRLF justfile now
+  gets CRLF import lines. New fixtures cover a path with two `/./` segments
+  and CRLF justfiles, both for the import check and for `reclean`'s import
+  strip.
+- **Test harness:** update-script fixtures can carry an `env` file (variables
+  set for the run) and an `expected_executable` file (paths that must end up
+  `+x`).
+
 ### v12.6 - hooks_install verifies the pre-commit hook it downloads (#511) (2026-12-25)
 
 - Fixes issue [#511](https://github.com/fini-net/template-repo/issues/511)
