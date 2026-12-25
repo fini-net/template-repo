@@ -68,6 +68,10 @@ carry the implementation details and review history.
   more than one, is now named in the recipe's error instead of only counted.
   The library list reaches awk through the environment, so a file name with a
   space maps whole (all from the Claude review of #525).
+- **The remap also refuses a copy that grew.** A mapped line past the end of
+  its source file fails the recipe, naming the file. Whenever a guard refuses,
+  the report goes to `cobertura.xml.rejected` instead of `cobertura.xml`, so
+  nothing downstream can upload it (second Claude review of #525).
 - **New `coverage_remap_test.sh` suite** (`just coverage_remap_test`) drives
   the remap against small kcov-shaped reports.
 

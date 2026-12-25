@@ -39,7 +39,11 @@ trap 'rm -rf "$root"' EXIT
 # The library the remap credits: three production files and a harness
 lib="$root/repo/.just/lib"
 mkdir -p "$lib"
-touch "$lib/template_update.sh" "$lib/common.sh" "$lib/generate_checksums.sh" "$lib/common_test.sh" "$lib/has space.sh"
+# 20 lines each, so every fixture line number is inside the source (the
+# line-bound guard refuses one past the end)
+for f in template_update.sh common.sh generate_checksums.sh common_test.sh "has space.sh"; do
+	seq 1 20 >"$lib/$f"
+done
 
 # report FILE SOURCE CLASS...: write a kcov-shaped report. Each CLASS
 # is "filename|line:hits,line:hits"
@@ -79,9 +83,9 @@ report_xml() {
 }
 
 # run_remap ARGS...: sets rc and out (combined output); the report
-# lands at $root/out.xml
+# lands at $root/out.xml, or $root/out.xml.rejected when a guard fails
 run_remap() {
-	rm -f "$root/out.xml"
+	rm -f "$root/out.xml" "$root/out.xml.rejected"
 	rc=0
 	out=$("$REMAP" --lib "$lib" "$@" 2>&1) || rc=$?
 }
@@ -216,11 +220,23 @@ want_rc 0
 run_remap --require template_update.sh --require common.sh "$root/out.xml" "$root/a.xml"
 want_rc 1
 want_out "Error: common.sh has no covered lines after the remap"
-want_xml 'filename="common.sh"'
+[[ ! -e "$root/out.xml" ]] || reasons+=("a refused report must not be left at OUT")
+grep -qF 'filename="common.sh"' "$root/out.xml.rejected" 2>/dev/null \
+	|| reasons+=("a refused report must be kept at OUT.rejected")
 run_remap --require generate_checksums.sh "$root/out.xml" "$root/a.xml"
 want_rc 1
 want_out "Error: generate_checksums.sh has no covered lines after the remap"
-check "--require passes on covered lines, fails on none or absent (report still written)"
+check "--require passes on covered lines, fails on none or absent (report moved to OUT.rejected)"
+
+report_xml "$root/a.xml" "/" \
+	"repo/.just/lib/common.sh|20:1" \
+	"tmp/y/test_update.sh|3:1,21:1"
+run_remap "$root/out.xml" "$root/a.xml"
+want_rc 1
+want_out "Error: template_update.sh has coverage on line 21, but the source file has 20 lines"
+want_out "Report left at $root/out.xml.rejected"
+[[ ! -e "$root/out.xml" ]] || reasons+=("a refused report must not be left at OUT")
+check "a mapped line past the end of the source is refused (last line itself is fine)"
 
 run_remap
 want_rc 2

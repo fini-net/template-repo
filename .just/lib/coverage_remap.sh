@@ -36,7 +36,12 @@
 # stage their copies in a shape the mapping misses, the recipe says so
 # instead of quietly reporting 0% again.
 #
-# Exit codes: 0 success, 1 a --require miss, 2 usage or input error.
+# A mapped line past the end of its source file is refused too: it
+# means a copy grew, so its hits no longer line up. On either failure
+# the report goes to OUT.rejected, never OUT.
+#
+# Exit codes: 0 success, 1 a guard refused the report, 2 usage or
+# input error.
 set -euo pipefail
 
 usage() {
@@ -155,7 +160,7 @@ fi
 
 # Stage 2: sum hits per (file, line), then write the report with the
 # rates recomputed from the merged lines. summary.tsv carries
-# "name<TAB>covered<TAB>valid" for the --require check
+# "name<TAB>covered<TAB>valid<TAB>last line" for the guards below
 LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n "$work/records.tsv" \
 	| awk -F '\t' -v src="$LIB_DIR/" -v summary="$work/summary.tsv" -v stamp="$(date +%s)" '
 	function rate(c, v) { return (v > 0) ? sprintf("%.3f", c / v) : "1.000" }
@@ -171,6 +176,7 @@ LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n "$work/records.tsv" \
 		for (i = 1; i <= n; i++) {
 			split(order[i], kv, SUBSEP)
 			valid[kv[1]]++
+			if (kv[2] + 0 > maxl[kv[1]] + 0) maxl[kv[1]] = kv[2] + 0
 			if (hits[order[i]] > 0) covered[kv[1]]++
 		}
 		tc = 0; tv = 0
@@ -198,7 +204,7 @@ LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n "$work/records.tsv" \
 			}
 			print "\t\t\t\t\t</lines>"
 			print "\t\t\t\t</class>"
-			printf "%s\t%d\t%d\n", f, covered[f], valid[f] > summary
+			printf "%s\t%d\t%d\t%d\n", f, covered[f], valid[f], maxl[f] > summary
 		}
 		print "\t\t\t</classes>"
 		print "\t\t</package>"
@@ -206,16 +212,37 @@ LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n "$work/records.tsv" \
 		print "</coverage>"
 	}' >"$work/out.xml"
 
-mv "$work/out.xml" "$OUT"
+# Guards. Either failure leaves the report at OUT.rejected instead of
+# OUT, so nothing downstream can pick up a report the guards refused,
+# and the bad report is still there to read
+failed=0
+
+# Line bound: a mapped line past the end of its source file means a
+# copy grew relative to the source, so its hits are skewed. This
+# catches a harness edit that adds lines; one that swaps a line in
+# place stays the one-for-one contract above
+while IFS=$'\t' read -r name _ _ last; do
+	src_lines="$(awk 'END { print NR }' "$LIB_DIR/$name")"
+	if [[ "$last" -gt "$src_lines" ]]; then
+		echo "Error: $name has coverage on line $last, but the source file has $src_lines lines - a sandboxed copy no longer lines up with it (see #514)" >&2
+		failed=1
+	fi
+done <"$work/summary.tsv"
 
 # Drift guard: every --require file must show covered lines
-missed=0
 for name in ${REQUIRES[@]+"${REQUIRES[@]}"}; do
 	covered="$(awk -F '\t' -v f="$name" '$1 == f { print $2 }' "$work/summary.tsv")"
 	if [[ -z "$covered" || "$covered" -eq 0 ]]; then
 		echo "Error: $name has no covered lines after the remap - the test harness no longer stages its copy in a shape coverage_remap.sh maps (see #514)" >&2
-		missed=1
+		failed=1
 	fi
 done
 
-exit "$missed"
+if [[ "$failed" -ne 0 ]]; then
+	rm -f "$OUT"
+	mv "$work/out.xml" "$OUT.rejected"
+	echo "Report left at $OUT.rejected" >&2
+	exit 1
+fi
+
+mv "$work/out.xml" "$OUT"
