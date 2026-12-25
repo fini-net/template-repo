@@ -1845,7 +1845,7 @@
 ]},
     ".just/lib/template_update.sh": {"versions": [
         {
-          "checksum": "efaf1cd7fc2db09596134c3e171353a795ac56d5aee92d0726c5ccba7f9dbdf7",
+          "checksum": "bf44c13f0f78a4c3cd3a3a04d7749a29d0fa5425da40d543154cdcf2ffd57eec",
           "version": "v12.7",
           "is_latest": true
         }
