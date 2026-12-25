@@ -586,6 +586,31 @@ EOF
 	rm -rf "$ws"
 }
 
+# A CRLF justfile (#516): the stale import line carries a trailing \r,
+# and the whole-line strip has to match it as written. y strips both
+# CRLF stale imports, and the user's own CRLF line survives byte for byte.
+test_crlf_import_stripped() {
+	local ws out rc=0 problems=""
+	local label="CRLF justfile: stale imports stripped, user import kept"
+
+	ws=$(mktemp -d -t reclean_crlf.XXXXXX)
+	build_workspace "$ws" 'https://github.com/other-org/derived-repo.git' \
+		double-star repointed clean
+	printf "import? '.just/testing.just'\r\nimport '.just/template-sync.just'\r\nimport? '.just/clean-template.just'\r\n" >"$ws/justfile"
+
+	out=$(run_reclean "$ws" "y") || rc=$?
+
+	[[ $rc -eq 0 ]] || problems+="exit code $rc (want 0); "
+	if grep -q "testing\.just\|clean-template\.just" "$ws/justfile"; then
+		problems+="a CRLF stale import survived the strip; "
+	fi
+	[[ "$(cat "$ws/justfile")" == "import '.just/template-sync.just'"$'\r' ]] \
+		|| problems+="the user's CRLF import line did not survive as written; "
+
+	report_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
 # An exhausted stdin mid-prompts counts as n for the remaining
 # findings: the answered ones are fixed, the rest are left as-is and
 # reported.
@@ -1058,6 +1083,7 @@ main() {
 		test_each_mode_all_no
 		test_each_mode_eof_is_no
 		test_duplicate_import_deduped
+		test_crlf_import_stripped
 		test_single_star_upgraded
 		test_negated_vendored_lines_flagged
 		test_leading_slash_vendored_clean
