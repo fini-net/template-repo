@@ -189,11 +189,14 @@ hooks_install:
             exit 1
         fi
 
-        # refuse <reason>: nothing is installed and core.hooksPath is
-        # never set (the EXIT trap removes the temp files)
+        # refuse <reason> [advice]: nothing is installed and
+        # core.hooksPath is never set (the EXIT trap removes the temp
+        # files). The default advice fits the network failures; the
+        # refusals a retry cannot fix pass their own
+        CHECKOUT="a fini-net/template-repo checkout"
         refuse() {
             echo "{{RED}}Error: not installing $HOOK_PATH from template-repo: $1{{NORMAL}}"
-            echo "{{YELLOW}}Check connectivity and retry, or copy the hook from a fini-net/template-repo checkout{{NORMAL}}"
+            echo "{{YELLOW}}${2:-Check connectivity and retry, or copy the hook from $CHECKOUT}{{NORMAL}}"
             exit 1
         }
 
@@ -207,19 +210,22 @@ hooks_install:
             || refuse "could not download .just/CHECKSUMS.json at $SHORT_SHA"
         EXPECTED_SUM="$(latest_hook_checksum "$scratch/CHECKSUMS.json")"
         [[ -n "$EXPECTED_SUM" ]] \
-            || refuse "the manifest at $SHORT_SHA lists no current checksum for $HOOK_PATH"
+            || refuse "the manifest at $SHORT_SHA lists no current checksum for $HOOK_PATH" \
+                "That manifest predates hook verification (gh-process v12.6) or is malformed, so there is nothing to verify the hook against - retrying will not help until template-repo main carries one. Copy the hook from $CHECKOUT instead"
 
         fetch_with_retry "$RAW_URL/$HOOK_PATH" "$temp_hook" \
             || refuse "could not download $HOOK_PATH at $SHORT_SHA"
         [[ -s "$temp_hook" ]] || refuse "the download is empty"
         [[ "$(head -c 2 "$temp_hook")" == '#!' ]] \
-            || refuse "the download is not a script (it does not start with #!)"
+            || refuse "the download is not a script (it does not start with #!)" \
+                "Something between you and GitHub (a proxy or captive portal) likely answered instead - fix that and retry, or copy the hook from $CHECKOUT"
         ACTUAL_SUM="$(hook_sha256 "$temp_hook")"
         if [[ "$ACTUAL_SUM" != "$EXPECTED_SUM" ]]; then
             echo "{{RED}}checksum mismatch for $HOOK_PATH at $SHORT_SHA{{NORMAL}}"
             echo "  expected: $EXPECTED_SUM"
             echo "  actual:   $ACTUAL_SUM"
-            refuse "the download does not match the CHECKSUMS.json manifest"
+            refuse "the download does not match the CHECKSUMS.json manifest" \
+                "The hook was altered in transit or the template's manifest is wrong - do not install it by hand from this download; retry, and if it persists report it at https://github.com/$TEMPLATE_REPO/issues (copy the hook from $CHECKOUT meanwhile)"
         fi
 
         HOOK_VERSION="$(hook_version_of "$scratch/CHECKSUMS.json" "$ACTUAL_SUM" || true)"

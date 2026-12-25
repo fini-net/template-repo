@@ -22,6 +22,9 @@ carry the implementation details and review history.
   sha256 is the manifest's current entry, and it prints the version, the short
   SHA and the checksum it installed. Pinning both fetches to one commit means
   the CDN's per-file caching of `main` cannot hand back a mismatched pair.
+  Each refusal says what to do next: a network failure suggests a retry, while
+  a manifest with no hook entry, a non-script body and a checksum mismatch
+  each say why a plain retry won't help.
 - **What the check proves.** It proves the hook is the one template-repo
   published at that commit. It does not make template-repo itself more
   trustworthy, and it's the same origin trust `update_from_template` already

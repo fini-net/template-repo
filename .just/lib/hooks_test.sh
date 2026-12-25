@@ -326,6 +326,8 @@ test_download_failure_is_clean() {
 
 	out=$(run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
 	problems+=$(assert_refused "$ws" "$rc" "$out" "could not download .githooks/pre-commit")
+	grep -q 'Check connectivity and retry' <<<"$out" \
+		|| problems+="connectivity advice missing from a network refusal; "
 	if grep -q 'Re-checkout' <<<"$out"; then
 		problems+="dead 'Re-checkout' advice still printed; "
 	fi
@@ -365,6 +367,11 @@ test_checksum_mismatch_refused() {
 
 	out=$(run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
 	problems+=$(assert_refused "$ws" "$rc" "$out" "does not match the CHECKSUMS.json manifest")
+	if grep -q 'Check connectivity' <<<"$out"; then
+		problems+="a retry-will-fix-it hint printed for a refusal a retry cannot fix; "
+	fi
+	grep -q 'do not install it by hand' <<<"$out" \
+		|| problems+="tamper advice missing; "
 	grep -q 'expected: 0000000000' <<<"$out" || problems+="expected checksum not printed; "
 	grep -qF "actual:   $(sha256_of_text "$OK_BODY")" <<<"$out" \
 		|| problems+="actual checksum not printed; "
@@ -385,6 +392,11 @@ test_non_script_body_refused() {
 
 	out=$(run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
 	problems+=$(assert_refused "$ws" "$rc" "$out" "it does not start with #!")
+	if grep -q 'Check connectivity' <<<"$out"; then
+		problems+="a retry-will-fix-it hint printed for a refusal a retry cannot fix; "
+	fi
+	grep -q 'proxy or captive portal' <<<"$out" \
+		|| problems+="proxy advice missing; "
 
 	report_recipe_case "$label" "$problems" "$out"
 	rm -rf "$ws"
@@ -423,6 +435,11 @@ test_hookless_manifest_refused() {
 
 	out=$(run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
 	problems+=$(assert_refused "$ws" "$rc" "$out" "lists no current checksum")
+	if grep -q 'Check connectivity' <<<"$out"; then
+		problems+="a retry-will-fix-it hint printed for a refusal a retry cannot fix; "
+	fi
+	grep -q 'predates hook verification' <<<"$out" \
+		|| problems+="old-manifest advice missing; "
 	[[ "$(curl_call_count "$ws" '\.githooks/pre-commit$')" -eq 0 ]] \
 		|| problems+="fetched the hook with nothing to verify it against; "
 
