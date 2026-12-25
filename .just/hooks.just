@@ -135,15 +135,18 @@ hooks_install:
 
     # fetch_with_retry <url> <out> [extra curl args]: -f fails on HTTP
     # errors, -sS keeps curl's one-line reason on stderr, and the
-    # output file is removed after the last failed attempt
+    # output file is removed after the last failed attempt. Only a
+    # failure a retry can fix is retried: no response at all (status
+    # 000: DNS, connect, timeout), 429, or a 5xx. A 404 or 403 will not
+    # change in two seconds, so it fails at once (#522 review)
     fetch_with_retry() {
-        local url="$1" out="$2" attempt=1
+        local url="$1" out="$2" attempt=1 status=""
         shift 2
         while true; do
-            if curl -sSL -f --max-time "$FETCH_TIMEOUT" "$@" -o "$out" "$url"; then
+            if status="$(curl -sSL -f --max-time "$FETCH_TIMEOUT" -w '%{http_code}' "$@" -o "$out" "$url")"; then
                 return 0
             fi
-            if [[ $attempt -ge $MAX_RETRIES ]]; then
+            if [[ $attempt -ge $MAX_RETRIES || ! "$status" =~ ^(000|429|5[0-9][0-9])$ ]]; then
                 rm -f "$out"
                 return 1
             fi
@@ -152,11 +155,22 @@ hooks_install:
         done
     }
 
-    # print the 40-hex commit SHA template-repo main points at
+    # print the 40-hex commit SHA template-repo main points at. The
+    # API allows 60 unauthenticated requests an hour per IP, which a
+    # shared CI runner or NAT can use up, so a GH_TOKEN or GITHUB_TOKEN
+    # in the environment is sent along when one is set (#522 review).
+    # The header goes through a 0600 file (curl -H @file) so the token
+    # never shows up in the process list, and only api.github.com
+    # ever receives it
     resolve_template_sha() {
-        local out="$scratch/main.sha" sha=""
+        local out="$scratch/main.sha" sha="" token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+        local -a auth=()
+        if [[ -n "$token" ]]; then
+            (umask 077 && printf 'Authorization: Bearer %s\n' "$token" >"$scratch/auth.header")
+            auth=(-H "@$scratch/auth.header")
+        fi
         fetch_with_retry "https://api.github.com/repos/$TEMPLATE_REPO/commits/main" "$out" \
-            -H 'Accept: application/vnd.github.sha' || return 1
+            -H 'Accept: application/vnd.github.sha' "${auth[@]+"${auth[@]}"}" || return 1
         sha="$(tr -d '[:space:]' <"$out")"
         [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
         printf '%s\n' "$sha"
@@ -231,7 +245,7 @@ hooks_install:
         HOOK_VERSION="$(hook_version_of "$scratch/CHECKSUMS.json" "$ACTUAL_SUM" || true)"
         chmod +x "$temp_hook"
         mv "$temp_hook" "$HOOK_PATH"
-        echo "{{GREEN}}✓ downloaded and verified $HOOK_PATH (template ${HOOK_VERSION:-unlabeled version} at $SHORT_SHA){{NORMAL}}"
+        echo "{{GREEN}}✓ downloaded $HOOK_PATH - it matches the template manifest (template ${HOOK_VERSION:-unlabeled version} at $SHORT_SHA){{NORMAL}}"
         echo "  sha256: $ACTUAL_SUM"
         echo "{{YELLOW}}commit it so the checkout carries it: git add $HOOK_PATH{{NORMAL}}"
         echo "{{YELLOW}}(delete the file and re-run to re-fetch the current template version){{NORMAL}}"

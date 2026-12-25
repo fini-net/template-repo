@@ -32,8 +32,14 @@ carry the implementation details and review history.
   that plainly instead of claiming the two paths were already equivalent.
 - **Downloads time out and retry.** Every fetch uses `--max-time 20` and the
   same three-attempt retry loop `template_update.sh` uses, so a hung connection
-  fails instead of blocking the recipe. curl's own one-line failure reason is
-  no longer hidden.
+  fails instead of blocking the recipe. Only failures a retry can fix are
+  retried (no response, 429, or a 5xx); a 404 or 403 fails at once. curl's own
+  one-line failure reason is no longer hidden.
+- **A token lifts the API rate limit.** The commit lookup goes to
+  `api.github.com`, which allows 60 unauthenticated requests an hour per IP,
+  and a shared CI runner can use that up. When `GH_TOKEN` or `GITHUB_TOKEN` is
+  set, it's sent to the API (and only there) through a `0600` header file, so
+  it never appears in the process list.
 - **An existing hook gets a verdict.** When `.githooks/pre-commit` is already
   there, `hooks_install` still never overwrites it, but it now says whether the
   hook matches the current template version, an older one (named), or none

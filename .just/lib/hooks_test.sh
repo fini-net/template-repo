@@ -129,13 +129,16 @@ sha256_of_text() {
 # Modes:
 #   ok        - everything verifies: the body is OK_BODY and the
 #               manifest's is_latest hook checksum is its sha256
-#   fail      - the hook fetch exits 22 (curl's HTTP-error status)
+#   fail      - the hook fetch fails with a 404 (curl exit 22): not
+#               retryable, so it is tried once
+#   fail503   - the hook fetch fails with a 503: retried MAX_RETRIES times
 #   empty     - the hook fetch succeeds with an empty body
 #   badsum    - the manifest's current checksum is not the body's
 #   html      - a non-empty HTML body whose checksum the manifest
 #               lists, so only the #! check can refuse it
 #   nosha     - the commit lookup answers with something not a SHA
-#   netfail   - the commit lookup exits 6 (could not resolve host)
+#   netfail   - the commit lookup exits 6 (could not resolve host,
+#               status 000): retried
 #   hookless  - the manifest has no "hooks" key (an older manifest)
 # Every invocation appends its URL to curl_calls so the tests can
 # assert what was fetched, from where, and how often.
@@ -188,7 +191,16 @@ url=""
 while [[ \$# -gt 0 ]]; do
 	case "\$1" in
 		-o) out="\$2"; shift 2; continue ;;
-		-H | --max-time) shift 2; continue ;;
+		-H)
+			# record header files (curl -H @file), which is how the
+			# recipe passes a token without putting it on the command line
+			if [[ "\$2" == @* ]]; then
+				cat "\${2#@}" >>"\$shim_dir/auth_headers"
+			fi
+			shift 2
+			continue
+			;;
+		--max-time | -w) shift 2; continue ;;
 		-*) shift; continue ;;
 	esac
 	url="\$1"
@@ -202,7 +214,7 @@ fi
 case "\$url" in
 	https://api.github.com/repos/fini-net/template-repo/commits/main)
 		case "\$mode" in
-			netfail) echo "curl: (6) Could not resolve host" >&2; exit 6 ;;
+			netfail) printf '000'; echo "curl: (6) Could not resolve host" >&2; exit 6 ;;
 			nosha) printf '%s\n' '<html>not a sha</html>' >"\$out" ;;
 			*) printf '%s\n' "$FAKE_SHA" >"\$out" ;;
 		esac
@@ -211,10 +223,18 @@ case "\$url" in
 		cp "\$shim_dir/manifest.json" "\$out"
 		;;
 	*/.githooks/pre-commit)
-		if [[ "\$mode" == fail ]]; then
-			echo "curl: (22) The requested URL returned error: 404" >&2
-			exit 22
-		fi
+		case "\$mode" in
+			fail)
+				printf '404'
+				echo "curl: (22) The requested URL returned error: 404" >&2
+				exit 22
+				;;
+			fail503)
+				printf '503'
+				echo "curl: (22) The requested URL returned error: 503" >&2
+				exit 22
+				;;
+		esac
 		cp "\$shim_dir/hook_body" "\$out"
 		;;
 	*)
@@ -222,6 +242,7 @@ case "\$url" in
 		exit 64
 		;;
 esac
+printf '200'
 exit 0
 EOF
 	chmod +x "$shim_dir/curl"
@@ -296,7 +317,7 @@ test_download_when_missing() {
 	cfg=$(git -C "$ws" config --get core.hooksPath || true)
 	[[ "$cfg" == ".githooks" ]] \
 		|| problems+="core.hooksPath is '${cfg:-<unset>}' (want .githooks); "
-	grep -q 'downloaded and verified .githooks/pre-commit (template v99.2 at 0123456789ab)' <<<"$out" \
+	grep -q 'downloaded .githooks/pre-commit - it matches the template manifest (template v99.2 at 0123456789ab)' <<<"$out" \
 		|| problems+="verified-download notice (version, short SHA) missing; "
 	grep -qF "sha256: $sum" <<<"$out" \
 		|| problems+="installed checksum not printed; "
@@ -314,12 +335,12 @@ test_download_when_missing() {
 	rm -rf "$ws"
 }
 
-# A failed hook download must refuse cleanly after the retry loop: the
-# error says what happened, nothing is installed, and the dead
-# "Re-checkout the repo" advice is gone (#493)
+# A failed hook download (a 404, which a retry cannot fix) must refuse
+# cleanly on the first attempt: the error says what happened, nothing
+# is installed, and the dead "Re-checkout the repo" advice is gone (#493)
 test_download_failure_is_clean() {
 	local ws="" out="" rc=0 problems=""
-	local label="failed download: retried, clean error, no partial hook, no dead advice"
+	local label="failed download (404): tried once, clean error, no partial hook, no dead advice"
 
 	ws=$(mktemp -d -t hooks_fail.XXXXXX)
 	new_hooks_ws "$ws" fail
@@ -333,8 +354,65 @@ test_download_failure_is_clean() {
 	fi
 	grep -q 'curl: (22)' <<<"$out" \
 		|| problems+="curl's own failure reason was hidden; "
+	[[ "$(curl_call_count "$ws" '\.githooks/pre-commit$')" -eq 1 ]] \
+		|| problems+="a 404 was retried: expected 1 hook fetch, got $(curl_call_count "$ws" '\.githooks/pre-commit$'); "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# A transient server error (503) is retried up to MAX_RETRIES before
+# the refusal, unlike the 404 above (#522 review)
+test_transient_failure_retried() {
+	local ws="" out="" rc=0 problems=""
+	local label="transient 503: retried MAX_RETRIES times, then refused"
+
+	ws=$(mktemp -d -t hooks_503.XXXXXX)
+	new_hooks_ws "$ws" fail503
+
+	out=$(run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
+	problems+=$(assert_refused "$ws" "$rc" "$out" "could not download .githooks/pre-commit")
 	[[ "$(curl_call_count "$ws" '\.githooks/pre-commit$')" -eq 3 ]] \
 		|| problems+="expected 3 hook fetch attempts (MAX_RETRIES), got $(curl_call_count "$ws" '\.githooks/pre-commit$'); "
+
+	report_recipe_case "$label" "$problems" "$out"
+	rm -rf "$ws"
+}
+
+# A GH_TOKEN or GITHUB_TOKEN in the environment is sent to the GitHub
+# API (60 unauthenticated requests an hour per IP is easy to exhaust on
+# shared runners) through a header file, never as a command-line
+# argument, and never to raw.githubusercontent.com (#522 review)
+test_token_sent_to_api_only() {
+	local ws="" out="" rc=0 problems=""
+	local label="GITHUB_TOKEN: sent to the API through a header file, not on the command line"
+
+	ws=$(mktemp -d -t hooks_token.XXXXXX)
+	new_hooks_ws "$ws" ok
+
+	out=$(GH_TOKEN="" GITHUB_TOKEN=fake-token-123 run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="install exit $rc (want 0); "
+	grep -qxF 'Authorization: Bearer fake-token-123' "$ws/shims/auth_headers" 2>/dev/null \
+		|| problems+="the API call carried no Authorization header file; "
+	[[ "$(grep -c . "$ws/shims/auth_headers" 2>/dev/null || true)" -eq 1 ]] \
+		|| problems+="the token went to more than the one API call; "
+	if grep -q 'fake-token-123' <<<"$out"; then
+		problems+="the token was printed; "
+	fi
+	if grep -rq 'fake-token-123' "$HOOKS_JUST"; then
+		problems+="hooks.just has a token baked in (test sanity); "
+	fi
+
+	# no token in the environment: no header file at all
+	rm -rf "$ws"
+	ws=$(mktemp -d -t hooks_notoken.XXXXXX)
+	new_hooks_ws "$ws" ok
+	rc=0
+	out=$(GH_TOKEN="" GITHUB_TOKEN="" run_in_ws "$ws" just hooks_install 2>&1) || rc=$?
+	[[ $rc -eq 0 ]] || problems+="tokenless install exit $rc (want 0); "
+	if [[ -s "$ws/shims/auth_headers" ]]; then
+		problems+="an Authorization header was sent with no token set; "
+	fi
 
 	report_recipe_case "$label" "$problems" "$out"
 	rm -rf "$ws"
@@ -626,6 +704,8 @@ main() {
 		test_download_when_missing
 		test_download_failure_is_clean
 		test_empty_download_refused
+		test_transient_failure_retried
+		test_token_sent_to_api_only
 		test_checksum_mismatch_refused
 		test_non_script_body_refused
 		test_unresolvable_sha_refused
