@@ -782,6 +782,37 @@ dedupe_selftest() {
 	expect_gen_ok "version prefix"
 	expect_versions "version prefix" '["v9.10","v9.1"]'
 
+	# Hooks section (#511): a tracked .githooks/pre-commit lands under
+	# the top-level "hooks" object with one is_latest entry, never under
+	# "files" (old template_update.sh copies would reject it there), and
+	# a repo with no hooks still emits an empty, valid "hooks" object
+	sb=$(new_dedupe_repo hooks)
+	commit_sample "$sb" "sample" "🤜 [just] gh-process v9.9 sample"
+	mkdir -p "$sb/.githooks"
+	printf '%s\n' '#!/usr/bin/env bash' 'echo old' >"$sb/.githooks/pre-commit"
+	git -C "$sb" add .githooks/pre-commit
+	git -C "$sb" -c user.email=selftest@local -c user.name=selftest \
+		commit -qm "🤜 [just] gh-process v9.8 add the hook"
+	printf '%s\n' '#!/usr/bin/env bash' 'echo new' >"$sb/.githooks/pre-commit"
+	git -C "$sb" add .githooks/pre-commit
+	git -C "$sb" -c user.email=selftest@local -c user.name=selftest \
+		commit -qm "🤜 [just] gh-process v9.9 change the hook"
+	run_generate "$sb"
+	expect_gen_ok "hooks section"
+	local hook_got
+	hook_got=$(jq -c '.hooks[".githooks/pre-commit"].versions | map([.version, .is_latest])' "$root/out.json" 2>/dev/null || true)
+	[[ "$hook_got" == '[["v9.9",true],["v9.8",false]]' ]] \
+		|| reasons+=("hooks section: hook versions are '$hook_got' (want v9.9 latest, then v9.8)")
+	if jq -e '.files | has(".githooks/pre-commit")' "$root/out.json" >/dev/null 2>&1; then
+		reasons+=("hooks section: the hook leaked into .files")
+	fi
+	sb=$(new_dedupe_repo nohooks)
+	commit_sample "$sb" "sample" "🤜 [just] gh-process v9.9 sample"
+	run_generate "$sb"
+	expect_gen_ok "no hooks"
+	[[ "$(jq -c '.hooks' "$root/out.json" 2>/dev/null || true)" == "{}" ]] \
+		|| reasons+=("no hooks: the hooks object is not an empty {}")
+
 	rm -rf "$root"
 
 	if [[ ${#reasons[@]} -eq 0 ]]; then

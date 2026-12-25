@@ -95,8 +95,10 @@ _checksums_autoregen:
     fi
 
     header=$(sed -n 's/^# PR create \(v[0-9][0-9.]*\)$/\1/p' .just/gh-process.just | head -1)
+    # .githooks/* is the manifest's "hooks" section (#511): a hook edit
+    # changes what hooks_install verifies against, so it bumps too
     tracked_changed=$(git diff --name-only "$base"...HEAD -- \
-        '.just/*.just' '.just/lib/*.sh' '.just/lib/*.awk' ':(exclude).just/test/**')
+        '.just/*.just' '.just/lib/*.sh' '.just/lib/*.awk' '.githooks/*' ':(exclude).just/test/**')
     if [[ -n "$tracked_changed" ]]; then
         base_header=$(git show "$base:.just/gh-process.just" 2>/dev/null \
             | sed -n 's/^# PR create \(v[0-9][0-9.]*\)$/\1/p' | head -1) || base_header=""

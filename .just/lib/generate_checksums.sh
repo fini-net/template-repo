@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Generate versioned checksums for .just/*.just and .just/lib/*.sh files from git history
+# Generate versioned checksums for .just/*.just and .just/lib/*.sh files
+# (the "files" object) and the .githooks/ hooks (the "hooks" object, #511)
+# from git history
 set -euo pipefail
 
 # Byte-order collation for every sort below. The manifest lists files in
@@ -168,6 +170,125 @@ if [[ ${#all_files[@]} -eq 0 ]]; then
 	exit 1
 fi
 
+# The git hooks under .githooks/ (#511). They go in their own top-level
+# "hooks" object, not in "files": template_update.sh walks every key of
+# .files and validate_filepath rejects anything outside .just/ as an
+# invalid path, so a hook listed there would count as a failure in
+# every derived repo still running an older template_update.sh. Older
+# consumers ignore a key they do not know. hooks_install verifies its
+# download against this section, and flags an on-disk hook that
+# matches an older version or none
+declare -a hook_files=()
+while IFS= read -r file; do
+	hook_files+=("$file")
+done < <(git ls-files '.githooks/*' | sort)
+
+# Print the comma-separated "path": {"versions": [...]} entries for the
+# given files, one per argument, each walked through its git history
+emit_file_versions() {
+	local first_file=true
+	local filepath commit_hash commit_subject temp_file checksum version
+	local seen_checksums seen_versions first_version first_commit is_latest
+
+	for filepath in "$@"; do
+		# Add comma before all but first entry
+		if [[ "$first_file" == true ]]; then
+			first_file=false
+		else
+			echo ","
+		fi
+
+		echo -n "    \"$filepath\": {"
+		echo -n "\"versions\": ["
+
+		# Get all commits that touched this file, newest first
+		# Space-separated lists of what this file's walk has recorded. The
+		# membership tests below pad both sides with spaces, as in
+		# " $seen_versions " == *" $version "*, and the padding is
+		# load-bearing: without it, v1.1 matches inside v1.10 and a real
+		# version entry is silently dropped. Checksums are all 64 hex
+		# characters, so their test could not misfire that way, but it keeps
+		# the same form so a tidy-up of one does not break the other (#518)
+		seen_checksums=""
+		seen_versions=""
+		first_version=true
+		first_commit=true
+
+		# Only the hash (to read the file at that commit) and the subject
+		# (for the vX.Y label) are read. The manifest records neither the
+		# hash nor a date, nor a generated_at stamp: a squash merge rewrites
+		# all three, so recording them made every manifest minted on a
+		# branch wrong on main (#202). Without them, regenerating on main
+		# reproduces the branch's manifest byte for byte, which is what
+		# checksums_preview.sh and the Checksums Verification workflow check
+		while IFS='|' read -r commit_hash commit_subject; do
+			# Checkout the file at this commit (to a temp location)
+			temp_file=$(mktemp)
+			if git show "$commit_hash:$filepath" >"$temp_file" 2>/dev/null; then
+				checksum=$(compute_checksum "$temp_file")
+				rm "$temp_file"
+
+				# Skip if we've seen this checksum before (deduplicate)
+				if [[ " $seen_checksums " == *" $checksum "* ]]; then
+					continue
+				fi
+				seen_checksums="$seen_checksums $checksum"
+
+				# Extract version from commit subject (e.g., "v5.1" or
+				# "[just] v5.1")
+				version=""
+				if [[ "$commit_subject" =~ v[0-9]+\.[0-9]+ ]]; then
+					version="${BASH_REMATCH[0]}"
+				fi
+
+				# Skip older states of a version already recorded: the
+				# walk is newest-first, so the first entry per vX.Y is
+				# that version's FINAL state. Review fixes folded into
+				# an open PR reuse the same vX.Y token (one bump per
+				# PR), and each distinct intermediate state would
+				# otherwise mint another manifest entry with a
+				# duplicate version number. The dropped states live
+				# only on the feature branch - squash merges never land
+				# them on main - so no derived repo can ever hold them,
+				# and the checksum was recorded above so identical
+				# content further down the history still dedupes.
+				# Commits without a vX.Y token are unaffected.
+				if [[ -n "$version" && " $seen_versions " == *" $version "* ]]; then
+					continue
+				fi
+				if [[ -n "$version" ]]; then
+					seen_versions="$seen_versions $version"
+				fi
+
+				# Add comma before all but first version
+				if [[ "$first_version" == true ]]; then
+					first_version=false
+				else
+					echo -n ","
+				fi
+
+				# Determine if this is the latest version (first in list)
+				is_latest="$first_commit"
+				first_commit=false
+
+				# Output version entry
+				cat <<EOF
+
+        {
+          "checksum": "$checksum",
+          "version": "$version",
+          "is_latest": $is_latest
+        }
+EOF
+			else
+				rm -f "$temp_file"
+			fi
+		done < <(git log --format="%H|%s" --follow -- "$filepath")
+
+		echo -n "]}"
+	done
+}
+
 # Start JSON output
 cat <<EOF
 {
@@ -176,107 +297,20 @@ cat <<EOF
   "files": {
 EOF
 
-first_file=true
+emit_file_versions "${all_files[@]}"
 
-for filepath in "${all_files[@]}"; do
-	# Add comma before all but first entry
-	if [[ "$first_file" == true ]]; then
-		first_file=false
-	else
-		echo ","
-	fi
+# Close files object and open the hooks object
+cat <<EOF
 
-	echo -n "    \"$filepath\": {"
-	echo -n "\"versions\": ["
-
-	# Get all commits that touched this file, newest first
-	# Space-separated lists of what this file's walk has recorded. The
-	# membership tests below pad both sides with spaces, as in
-	# " $seen_versions " == *" $version "*, and the padding is
-	# load-bearing: without it, v1.1 matches inside v1.10 and a real
-	# version entry is silently dropped. Checksums are all 64 hex
-	# characters, so their test could not misfire that way, but it keeps
-	# the same form so a tidy-up of one does not break the other (#518)
-	seen_checksums=""
-	seen_versions=""
-	first_version=true
-	first_commit=true
-
-	# Only the hash (to read the file at that commit) and the subject
-	# (for the vX.Y label) are read. The manifest records neither the
-	# hash nor a date, nor a generated_at stamp: a squash merge rewrites
-	# all three, so recording them made every manifest minted on a
-	# branch wrong on main (#202). Without them, regenerating on main
-	# reproduces the branch's manifest byte for byte, which is what
-	# checksums_preview.sh and the Checksums Verification workflow check
-	while IFS='|' read -r commit_hash commit_subject; do
-		# Checkout the file at this commit (to a temp location)
-		temp_file=$(mktemp)
-		if git show "$commit_hash:$filepath" >"$temp_file" 2>/dev/null; then
-			checksum=$(compute_checksum "$temp_file")
-			rm "$temp_file"
-
-			# Skip if we've seen this checksum before (deduplicate)
-			if [[ " $seen_checksums " == *" $checksum "* ]]; then
-				continue
-			fi
-			seen_checksums="$seen_checksums $checksum"
-
-			# Extract version from commit subject (e.g., "v5.1" or
-			# "[just] v5.1")
-			version=""
-			if [[ "$commit_subject" =~ v[0-9]+\.[0-9]+ ]]; then
-				version="${BASH_REMATCH[0]}"
-			fi
-
-			# Skip older states of a version already recorded: the
-			# walk is newest-first, so the first entry per vX.Y is
-			# that version's FINAL state. Review fixes folded into
-			# an open PR reuse the same vX.Y token (one bump per
-			# PR), and each distinct intermediate state would
-			# otherwise mint another manifest entry with a
-			# duplicate version number. The dropped states live
-			# only on the feature branch - squash merges never land
-			# them on main - so no derived repo can ever hold them,
-			# and the checksum was recorded above so identical
-			# content further down the history still dedupes.
-			# Commits without a vX.Y token are unaffected.
-			if [[ -n "$version" && " $seen_versions " == *" $version "* ]]; then
-				continue
-			fi
-			if [[ -n "$version" ]]; then
-				seen_versions="$seen_versions $version"
-			fi
-
-			# Add comma before all but first version
-			if [[ "$first_version" == true ]]; then
-				first_version=false
-			else
-				echo -n ","
-			fi
-
-			# Determine if this is the latest version (first in list)
-			is_latest="$first_commit"
-			first_commit=false
-
-			# Output version entry
-			cat <<EOF
-
-        {
-          "checksum": "$checksum",
-          "version": "$version",
-          "is_latest": $is_latest
-        }
+  },
+  "hooks": {
 EOF
-		else
-			rm -f "$temp_file"
-		fi
-	done < <(git log --format="%H|%s" --follow -- "$filepath")
 
-	echo -n "]}"
-done
+if [[ ${#hook_files[@]} -gt 0 ]]; then
+	emit_file_versions "${hook_files[@]}"
+fi
 
-# Close files object and add cleaned_files array
+# Close hooks object and add cleaned_files array
 cat <<EOF
 
   },
