@@ -773,6 +773,15 @@ dedupe_selftest() {
 	expect_length "older token" 2
 	expect_versions "older token" '["","v9.7"]'
 
+	# The membership test's space padding is load-bearing (#518): an
+	# older v9.1 must survive a newer v9.10, which contains "v9.1"
+	sb=$(new_dedupe_repo prefix)
+	commit_sample "$sb" "nine one" "🤜 [just] gh-process v9.1 older"
+	commit_sample "$sb" "nine ten" "🤜 [just] gh-process v9.10 newer"
+	run_generate "$sb"
+	expect_gen_ok "version prefix"
+	expect_versions "version prefix" '["v9.10","v9.1"]'
+
 	rm -rf "$root"
 
 	if [[ ${#reasons[@]} -eq 0 ]]; then

@@ -190,6 +190,13 @@ for filepath in "${all_files[@]}"; do
 	echo -n "\"versions\": ["
 
 	# Get all commits that touched this file, newest first
+	# Space-separated lists of what this file's walk has recorded. The
+	# membership tests below pad both sides with spaces, as in
+	# " $seen_versions " == *" $version "*, and the padding is
+	# load-bearing: without it, v1.1 matches inside v1.10 and a real
+	# version entry is silently dropped. Checksums are all 64 hex
+	# characters, so their test could not misfire that way, but it keeps
+	# the same form so a tidy-up of one does not break the other (#518)
 	seen_checksums=""
 	seen_versions=""
 	first_version=true

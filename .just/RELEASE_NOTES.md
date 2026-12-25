@@ -48,6 +48,10 @@ carry the implementation details and review history.
   runner does, so a manifest generated on a Mac failed it.
 - **Derived repos see no change.** `clean_template` removes the preview script
   with the generator, and the hook stays silent without it.
+- **The generator's version dedupe now explains its space padding** (part of
+  [#518](https://github.com/fini-net/template-repo/issues/518)). The membership
+  test pads both sides with spaces so `v1.1` cannot match inside `v1.10`. A
+  comment now says so, and the dedupe self-test fails if the padding goes.
 
 ### v12.4 - update_from_template offers the justfile import a module is missing (#500) (2026-12-13)
 
