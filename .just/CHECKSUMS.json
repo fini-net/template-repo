@@ -393,9 +393,15 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
+          "checksum": "8cb2b82d7babb8c5fb6c0f399631d79a004d1f26c9dc3bbb077f948a51f503aa",
+          "version": "v12.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "3adf53db7a39251cce340967ed3c151217240fbe8027e2d80fcd0f76a4fdc56a",
           "version": "v12.6",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1136,9 +1142,15 @@
 ]},
     ".just/template-sync.just": {"versions": [
         {
+          "checksum": "7970a19af24ee224c76c48291f34b85a2d68ba840285fb4227a58eaaee5d3236",
+          "version": "v12.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "0d98a675a1d397d6ac04075337c804227e5c69e0858b90a95283b7e1669aa051",
           "version": "v12.6",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1652,9 +1664,15 @@
 ]},
     ".just/lib/reclean_test.sh": {"versions": [
         {
+          "checksum": "b03c22ee9ade9667be97c5ce98dc657146863d1f35ba98c6023b04155ac58017",
+          "version": "v12.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "6e636406103b042f7d9c769db0a51f2b6773488337b0b29d0c6aa31e232af265",
           "version": "v12.0",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1730,9 +1748,15 @@
 ]},
     ".just/lib/template_sync_test.sh": {"versions": [
         {
+          "checksum": "bb73c043f69ea4c89fd4aa21686e92ec1e9a0804243166a85e584542c20cbef1",
+          "version": "v12.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "e015d4e03d14f3bd90023b3aff4036e97e4390069b5100d9a1b5d5c7d7a8d2ef",
           "version": "v12.6",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1821,9 +1845,15 @@
 ]},
     ".just/lib/template_update.sh": {"versions": [
         {
+          "checksum": "bf44c13f0f78a4c3cd3a3a04d7749a29d0fa5425da40d543154cdcf2ffd57eec",
+          "version": "v12.7",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "089729e85187c8b03e9cf448dfe8bbfda70afe95d5f8d61083d4f49b11288b8e",
           "version": "v12.4",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {

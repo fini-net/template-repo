@@ -46,6 +46,14 @@
 #                     recipe run can never hang on a TTY waiting for
 #                     input; recipes that never read stdin (the
 #                     checksums_* fixtures) are unaffected by EOF.
+#
+# Update-script fixtures may also carry:
+#
+#   env                 - optional: NAME=value lines set for the script
+#                         run only (the self-update handoff guard, #515)
+#   expected_executable - optional: workspace paths, one per line, that
+#                         must have the +x bit after the run (#508);
+#                         expected_state/ compares content only
 set -euo pipefail
 
 # shellcheck source=.just/lib/common.sh
@@ -1551,12 +1559,46 @@ run_update_test() {
 	[[ -f "$test_dir/stdin" ]] && stdin_file="$test_dir/stdin"
 	# The exit status is kept (it is not swallowed with `|| true`): a
 	# fixture `expected_exit` file opts in to checking it, as in recipe mode
-	output=$("$test_script" 2>&1 < "$stdin_file") || actual_exit=$?
+	# Optional fixture `env` file: NAME=value lines set for the script run
+	# only, e.g. the self-update handoff guard (#515). A name that is not
+	# a plain upper-case identifier is a broken fixture, never exported
+	local -a env_args=()
+	local env_line
+	if [[ -f "$test_dir/env" ]]; then
+		while IFS= read -r env_line || [[ -n "$env_line" ]]; do
+			[[ -n "$env_line" ]] || continue
+			if [[ ! "$env_line" =~ ^[A-Z_][A-Z0-9_]*= ]]; then
+				echo -e "${RED}✗${NORMAL} $test_name"
+				echo "    fixture env line is not NAME=value: $env_line"
+				(( failed += 1 ))
+				cd - >/dev/null
+				rm -rf "$workspace"
+				return 0
+			fi
+			env_args+=("$env_line")
+		done < "$test_dir/env"
+	fi
+	output=$(env ${env_args[@]+"${env_args[@]}"} "$test_script" 2>&1 < "$stdin_file") || actual_exit=$?
 
 	# Check expected output and state through the shared helpers, so
 	# the two runner modes cannot drift (#376/#377)
 	match_expected_output "$output" "$test_dir" "$test_name"
 	verify_expected_state "$workspace" "$test_dir"
+
+	# Optional fixture `expected_executable` file: workspace paths, one per
+	# line, that must carry the +x bit after the run (#508).
+	# verify_expected_state compares content only
+	local exec_path
+	if [[ "$state_ok" == true && -f "$test_dir/expected_executable" ]]; then
+		while IFS= read -r exec_path || [[ -n "$exec_path" ]]; do
+			[[ -n "$exec_path" ]] || continue
+			if [[ ! -x "$workspace/$exec_path" ]]; then
+				state_ok=false
+				state_mismatch="not executable: $exec_path"
+				break
+			fi
+		done < "$test_dir/expected_executable"
+	fi
 
 	# Optional exit-code check: a fixture `expected_exit` file. Without
 	# the file the exit code is not checked, as before

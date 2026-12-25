@@ -1,4 +1,0 @@
-.just/lib/template_update.sh - updating v11.5 → v12.4
-Updated successfully
-note: .just/lib/template_update.sh changed during this sync - this run used the copy of the script it started with
-Run 'just update_from_template' again to run the new copy

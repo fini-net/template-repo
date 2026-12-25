@@ -1,0 +1,5 @@
+import '.just/a.just'
+import? '.just/b.just'
+
+hello:
+    echo hello

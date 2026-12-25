@@ -1,0 +1,3 @@
+.just/lib/common.sh - already at latest, made executable
+Made executable: 1 file(s)
+Template sync complete

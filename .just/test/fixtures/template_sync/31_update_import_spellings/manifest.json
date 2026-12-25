@@ -79,6 +79,17 @@
           "is_latest": true
         }
       ]
+    },
+    ".just/h.just": {
+      "versions": [
+        {
+          "checksum": "1fa673c274df71b76dd7ea282970db530e152aa961029ba2ed0ca77f50d7c570",
+          "commit": "abc123",
+          "date": "2026-12-13T00:00:00Z",
+          "version": "v1.0",
+          "is_latest": true
+        }
+      ]
     }
   }
 }
