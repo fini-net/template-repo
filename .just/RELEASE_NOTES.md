@@ -25,7 +25,10 @@ carry the implementation details and review history.
   second pass finds every file current and adds only the new logic. Its exit
   status is the sync's. A `TEMPLATE_UPDATE_HANDOFF` variable set for the second
   pass stops it from handing off again, and a first pass with a failed file
-  does not hand off at all (it prints the old "run it again" note instead).
+  does not hand off at all (it prints the old "run it again" note instead and
+  exits 1). A new copy that fails at startup is not papered over with a
+  fallback: its error is printed, the sync exits non-zero, and a rerun
+  recovers.
   The first pass skips the justfile import check when it hands off, so an
   answer piped into the recipe (`echo y | just update_from_template`) is still
   waiting for the new copy's prompt.
@@ -52,7 +55,10 @@ carry the implementation details and review history.
   notes and lists the entry headings for the versions it moved through, from
   the oldest version a file was updated from to the newest, followed by a link.
   It also lists the files that arrived new and flags new modules as the ones to
-  add to a `CLAUDE.md` module list. A failed fetch is a one-line note.
+  add to a `CLAUDE.md` module list. A failed fetch is a one-line note. The raw
+  download address and the web link are both built from one `TEMPLATE_REPO`
+  constant. A file whose `+x` bit was restored isn't listed, because no content
+  changed; the summary counts it as `Made executable`.
   `.just/README.md` describes the same step for whoever writes the sync PR.
 - **Import check hardening (#516).** The justfile is read once per sync
   instead of once per module. `add_justfile_imports` returns early when it has
@@ -64,6 +70,10 @@ carry the implementation details and review history.
 - **Test harness:** update-script fixtures can carry an `env` file (variables
   set for the run) and an `expected_executable` file (paths that must end up
   `+x`).
+- **Handoff fixtures:** besides the handoff itself, fixtures pin the loop guard,
+  the deferred import prompt, and a first pass where one file fails its
+  checksum next to a changed `template_update.sh`: no handoff, the "run it
+  again" note, exit 1.
 
 ### v12.6 - hooks_install verifies the pre-commit hook it downloads (#511) (2026-12-25)
 

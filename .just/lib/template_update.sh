@@ -12,7 +12,11 @@ readonly YELLOW='\033[1;33m'
 readonly BLUE='\033[0;34m'
 readonly NORMAL='\033[0m'
 
-readonly TEMPLATE_URL="https://raw.githubusercontent.com/fini-net/template-repo/main"
+# The template repo and branch every URL below is built from, so the raw
+# download address and the web link can never point at different repos
+readonly TEMPLATE_REPO="fini-net/template-repo"
+readonly TEMPLATE_BRANCH="main"
+readonly TEMPLATE_URL="https://raw.githubusercontent.com/$TEMPLATE_REPO/$TEMPLATE_BRANCH"
 readonly MANIFEST_URL="$TEMPLATE_URL/.just/CHECKSUMS.json"
 # Assign before the readonly mark so a failed mktemp propagates under
 # set -e instead of the declaration masking its exit status (SC2155).
@@ -26,7 +30,7 @@ readonly RETRY_DELAY=2
 # from the network, so every line printed from it goes through
 # sanitize_for_display
 readonly RELEASE_NOTES_URL="$TEMPLATE_URL/.just/RELEASE_NOTES.md"
-readonly RELEASE_NOTES_WEB="https://github.com/fini-net/template-repo/blob/main/.just/RELEASE_NOTES.md"
+readonly RELEASE_NOTES_WEB="https://github.com/$TEMPLATE_REPO/blob/$TEMPLATE_BRANCH/.just/RELEASE_NOTES.md"
 RELEASE_NOTES_FILE=""
 
 # Counters
@@ -353,7 +357,10 @@ version_key() {
 }
 
 # Widen the version range the updated files moved through (#517): the
-# lowest version any file was updated from, the highest any was updated to
+# lowest version any file was updated from, the highest any was updated to.
+# [[ < ]] and [[ > ]] compare strings, not numbers. That is safe here only
+# because version_key pads both parts to the same width, so v12.10 sorts
+# after v12.9 (a bare "12.10" < "12.9" would not)
 note_version_range() {
 	local from_key to_key
 	from_key=$(version_key "$1")
