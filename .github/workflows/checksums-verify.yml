@@ -58,7 +58,9 @@ jobs:
               echo "::notice::Run 'just again' - its _pr-hook regenerates and commits the manifest (or 'just _checksums_autoregen' on its own)"
               exit 1
             elif [[ $rc -ne 0 ]]; then
-              echo "::error::The squash preview failed (exit $rc)"
+              # exit 1 is almost always a squash conflict, typically another
+              # .just PR merged first (its stderr above has the details)
+              echo "::error::The squash preview failed (exit $rc) - if the log above says the branch does not squash cleanly, rebase on $BASE_REF and run 'just again'"
               exit 1
             fi
           else

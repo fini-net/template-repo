@@ -850,11 +850,35 @@ add_feature_branch() {
 	sb_commit "$dir" "fix a typo"
 }
 
+# Move main on underneath the feature branch so the squash conflicts:
+# both sides change the sample module (a certain conflict, whatever the
+# manifests' hunks happen to do), and both commit their own manifest.
+# Pushes main to origin when the sandbox has one
+add_conflicting_main() {
+	local dir="$1"
+	(cd "$dir" && bash .just/lib/generate_checksums.sh) >"$dir/.just/CHECKSUMS.json" 2>/dev/null
+	git -C "$dir" add .just/CHECKSUMS.json
+	sb_commit "$dir" "regenerate on the branch"
+	git -C "$dir" checkout -q main
+	printf 'main moved on\n' >"$dir/.just/sample.just"
+	git -C "$dir" add -A
+	sb_commit "$dir" "🤜 [just] gh-process v9.8 main moved on"
+	(cd "$dir" && bash .just/lib/generate_checksums.sh) >"$dir/.just/CHECKSUMS.json" 2>/dev/null
+	git -C "$dir" add .just/CHECKSUMS.json
+	sb_commit "$dir" "regenerate on main"
+	if git -C "$dir" remote get-url origin >/dev/null 2>&1; then
+		git -C "$dir" push -q origin main
+	fi
+	git -C "$dir" checkout -q feature
+}
+
 # squash_preview_selftest: pin checksums_preview.sh (#202). The preview
 # must equal what a real squash merge regenerates, byte for byte, even
 # when the branch carries a tokenless fix commit; the manifest must hold
 # no commit hash, date, or generation stamp; and --check must tell a
-# stale manifest (exit 3) from a current one (exit 0)
+# stale manifest (exit 3) from a current one (exit 0). A branch that
+# cannot squash must fail (exit 1) with a rebase hint, and a main left
+# stale by a rebase merge must converge after ONE follow-up PR
 squash_preview_selftest() {
 	local reasons=()
 	local root sb rc title="🤜 [just] gh-process v9.9 change"
@@ -915,6 +939,48 @@ squash_preview_selftest() {
 	cmp -s "$sb/.just/CHECKSUMS.json" "$root/real.json" \
 		|| reasons+=("main's committed manifest after the squash is not its regeneration")
 
+	# A branch that does not squash cleanly: exit 1 (not 3, which would
+	# send the hook off to "fix" it), with the rebase hint, and the
+	# worktree still cleaned up
+	sb="$root/conflict"
+	new_preview_repo "$sb"
+	add_feature_branch "$sb"
+	add_conflicting_main "$sb"
+	rc=0
+	(cd "$sb" && bash .just/lib/checksums_preview.sh --check main "$title") >/dev/null 2>"$root/err.txt" || rc=$?
+	[[ $rc -eq 1 ]] || reasons+=("squash conflict: --check exited $rc (want 1)")
+	grep -q "rebase on it first" "$root/err.txt" || reasons+=("squash conflict: no rebase hint on stderr")
+	[[ $(git -C "$sb" worktree list --porcelain | grep -c '^worktree') -eq 1 ]] \
+		|| reasons+=("squash conflict: the worktree was left behind")
+
+	# Review point 2 of #521: main left stale (a rebase merge landing a
+	# tokenless commit, with no regeneration) must converge after one
+	# follow-up PR that touches no tracked file, and stay converged
+	sb="$root/converge"
+	new_preview_repo "$sb"
+	printf 'rebased in\n' >"$sb/.just/sample.just"
+	git -C "$sb" add -A
+	sb_commit "$sb" "tokenless commit a rebase merge landed"
+	local fix_title="🔄 [just] regenerate CHECKSUMS after a rebase merge"
+	git -C "$sb" checkout -qb fixup
+	rc=0
+	(cd "$sb" && bash .just/lib/checksums_preview.sh --check main "$fix_title") \
+		>"$root/fix.json" 2>/dev/null || rc=$?
+	[[ $rc -eq 3 ]] || reasons+=("stale main: follow-up --check exited $rc (want 3)")
+	cp "$root/fix.json" "$sb/.just/CHECKSUMS.json"
+	git -C "$sb" add .just/CHECKSUMS.json
+	sb_commit "$sb" "$fix_title"
+	git -C "$sb" checkout -q main
+	git -C "$sb" merge --squash -q fixup >/dev/null
+	sb_commit "$sb" "$fix_title (#2)"
+	(cd "$sb" && bash .just/lib/generate_checksums.sh) >"$root/real.json" 2>/dev/null || true
+	cmp -s "$sb/.just/CHECKSUMS.json" "$root/real.json" \
+		|| reasons+=("stale main: still not reproducible after the follow-up squash (it would loop)")
+	git -C "$sb" checkout -qb next
+	rc=0
+	(cd "$sb" && bash .just/lib/checksums_preview.sh --check main "another PR") >/dev/null 2>&1 || rc=$?
+	[[ $rc -eq 0 ]] || reasons+=("stale main: the PR after the follow-up still sees a mismatch (exit $rc)")
+
 	rm -rf "$root"
 
 	if [[ ${#reasons[@]} -eq 0 ]]; then
@@ -933,8 +999,9 @@ squash_preview_selftest() {
 # autoregen_selftest: drive the real _checksums_autoregen recipe (#202)
 # in sandbox repos with a bare origin and a gh shim on PATH. It must
 # commit a stale manifest exactly once and then be a no-op, refuse a
-# title whose token does not match the header and an unbumped header
-# (committing nothing), and stay silent where the preview script is gone
+# title whose token does not match the header (or that has none) and an
+# unbumped header, surface a squash conflict instead of committing (all
+# without a commit), and stay silent where the preview script is gone
 autoregen_selftest() {
 	local reasons=()
 	local root sb rc shim
@@ -1014,6 +1081,29 @@ SHIM
 	[[ $rc -ne 0 ]] || reasons+=("unbumped header: recipe exited 0 (want a refusal)")
 	grep -q "not bumped" "$root/out.txt" || reasons+=("unbumped header: no pointed message")
 	[[ $(commit_count "$sb") -eq $before ]] || reasons+=("unbumped header: committed anyway")
+
+	# A title with no vX.Y token at all: refused the same way
+	sb="$root/notoken"
+	new_preview_repo "$sb" origin
+	add_feature_branch "$sb"
+	before=$(commit_count "$sb")
+	run_autoregen "$sb" "🤜 [just] retitled without a version"
+	[[ $rc -ne 0 ]] || reasons+=("tokenless title: recipe exited 0 (want a refusal)")
+	grep -q "first vX.Y token" "$root/out.txt" || reasons+=("tokenless title: no pointed message")
+	[[ $(commit_count "$sb") -eq $before ]] || reasons+=("tokenless title: committed anyway")
+
+	# A branch that does not squash onto origin/main: the preview's exit 1
+	# is a failure the hook must surface (with the rebase hint), not a
+	# mismatch to fix by committing a manifest
+	sb="$root/conflict"
+	new_preview_repo "$sb" origin
+	add_feature_branch "$sb"
+	add_conflicting_main "$sb"
+	before=$(commit_count "$sb")
+	run_autoregen "$sb"
+	[[ $rc -ne 0 ]] || reasons+=("squash conflict: recipe exited 0 (want a failure)")
+	grep -q "rebase on it first" "$root/out.txt" || reasons+=("squash conflict: the rebase hint did not reach the user")
+	[[ $(commit_count "$sb") -eq $before ]] || reasons+=("squash conflict: committed anyway")
 
 	# Derived-repo layout: no preview script, so a silent exit 0 before
 	# git or gh is ever touched (the workspace is not even a repo)
