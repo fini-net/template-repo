@@ -1257,7 +1257,7 @@
 ]},
     ".just/testing.just": {"versions": [
         {
-          "checksum": "9e22eeda478b7adae72fd0850f4a5b22e3f2d1f29ea633ad5c62c23a617e6d29",
+          "checksum": "04f76492e3558353dc4dac67f91fb48663f00dc1f295b29aaad215b0f929c5a1",
           "version": "v12.9",
           "is_latest": true
         }
@@ -1436,14 +1436,14 @@
 ]},
     ".just/lib/coverage_remap.sh": {"versions": [
         {
-          "checksum": "862cc55f153c521b268d2a21dc247afda331f14624cdbe2f13fd164ebb797e61",
+          "checksum": "9ad4374ef789aa8551f6cc3d96d57e7072bb4bb273873329f483dac500da9b7a",
           "version": "v12.9",
           "is_latest": true
         }
 ]},
     ".just/lib/coverage_remap_test.sh": {"versions": [
         {
-          "checksum": "5370596959bb957abb60d2c06ac26950f4158dd59b453f6f532b9925f67a64c2",
+          "checksum": "b44969403d25dffa5840bcd8f6eea5f2521864583c17e21cdfdaa96143bd9e93",
           "version": "v12.9",
           "is_latest": true
         }
@@ -1804,9 +1804,15 @@
 ]},
     ".just/lib/template_sync_test.sh": {"versions": [
         {
+          "checksum": "0b9e1029d2eed6ea2cd35465f3cef7b5443ae9923a7f01b7efd73045031f2a8a",
+          "version": "v12.9",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "bb73c043f69ea4c89fd4aa21686e92ec1e9a0804243166a85e584542c20cbef1",
           "version": "v12.7",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1968,14 +1974,14 @@
 ]},
     ".just/lib/tracked_file_bytes.sh": {"versions": [
         {
-          "checksum": "be72f490bcba6ec0bb3b910b2900841e4760f0a19fa4310d92d6ac7c6e7d3f0b",
+          "checksum": "26d054ebf01b1bca56ddb1a665425a1831497c135963cbcbac4041e39b70d096",
           "version": "v12.9",
           "is_latest": true
         }
 ]},
     ".just/lib/tracked_file_bytes_test.sh": {"versions": [
         {
-          "checksum": "042b245acd7378cf09704e2068faa929e7903581a198b70d5b5b1129bffb2d6e",
+          "checksum": "6a4c17275c99bab4fb40192c91604ae5ef595ec98e01bac7f3616c99aca82bc8",
           "version": "v12.9",
           "is_latest": true
         }
