@@ -8,6 +8,34 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v12.8 - compliance_check reads the VEX document instead of trusting the filename (2026-12-25)
+
+- Fixes issue [#512](https://github.com/fini-net/template-repo/issues/512) and
+  the `compliance_test.sh` item of
+  [#518](https://github.com/fini-net/template-repo/issues/518)
+
+- **Behavior change: a broken or stub VEX document is now red (#512).** The
+  `[vex]` line used to go green for any file at `vex/openvex.json` or
+  `openvex.json`, without opening it, so an empty file, a truncated download,
+  or a lone `{}` all read as "VEX document found". Now the file has to parse
+  as exactly one JSON value, and that value has to be an object whose
+  `@context` starts with `https://openvex.dev/ns` and whose `statements` array
+  is not empty. Anything else is red, naming the file and what is wrong with
+  it, even when VEX tooling sits next to it. This is a minimal shape check, not
+  a full spec validation; `vexctl` is still the tool for that. A repo with a
+  real OpenVEX document stays green.
+- **Without `jq` the document is reported unvalidated, in yellow**, the way
+  the Binary-Artifacts check steps aside when `file` is missing.
+- **The red line for a `vex/` directory with no document offers a way out.**
+  It now ends "(or remove the directory if it is unrelated)", since any
+  directory by that name counts as tooling. The workflow verdict is unchanged.
+- **Tests.** `compliance_test.sh` drives the new verdicts through the real
+  recipe: empty, truncated, concatenated, lone `{}`, empty `statements`, a
+  foreign `@context`, and a truncated document beside `vex/` tooling. The two
+  green fixtures now use a minimal valid OpenVEX document instead of `{}`. A
+  comment now explains the fixture's `git add -A` (Binary-Artifacts reads
+  `git ls-files`), which looked like a leftover (#518).
+
 ### v12.7 - update_from_template runs its own new copy, fixes modes, skips debris, says what changed (2026-12-25)
 
 - Fixes issues [#515](https://github.com/fini-net/template-repo/issues/515),
