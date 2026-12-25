@@ -1426,7 +1426,7 @@
 ]},
     ".just/lib/generate_checksums.sh": {"versions": [
         {
-          "checksum": "10e14509341ea4535b4d6f0726c095cd5b7be315ef8e78ac781ee6accb0de812",
+          "checksum": "4334d9ae453d7b6435a92ca0dfd2cf5d660829d46d58ebab734f8197b9ce38d4",
           "version": "v12.5",
           "is_latest": true
         }
@@ -1694,7 +1694,7 @@
 ]},
     ".just/lib/template_sync_test.sh": {"versions": [
         {
-          "checksum": "02c34bbe7ed70b7288b8e624bc03d6e0d9f661c55b4342a7a5d628da5831d6b3",
+          "checksum": "f30bb4874d9d6250f0362551d764ec6a573f2cf712bb9ae998bb2a94ef7483bd",
           "version": "v12.5",
           "is_latest": true
         }
