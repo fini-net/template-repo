@@ -39,6 +39,7 @@ CLEANED_FILES=(
 	".just/lib/shellcheck_stamp_test.sh"
 	".just/lib/hooks_test.sh"
 	".just/lib/generate_checksums.sh"
+	".just/lib/checksums_preview.sh"
 	".just/lib/reclean_test.sh"
 	".just/test"
 	".github/workflows/pr-body-tests.yml"
@@ -163,7 +164,6 @@ fi
 cat <<EOF
 {
   "schema_version": "1.0",
-  "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "template_repo": "https://github.com/fini-net/template-repo",
   "files": {
 EOF
@@ -187,7 +187,14 @@ for filepath in "${all_files[@]}"; do
 	first_version=true
 	first_commit=true
 
-	while IFS='|' read -r commit_hash commit_date commit_subject; do
+	# Only the hash (to read the file at that commit) and the subject
+	# (for the vX.Y label) are read. The manifest records neither the
+	# hash nor a date, nor a generated_at stamp: a squash merge rewrites
+	# all three, so recording them made every manifest minted on a
+	# branch wrong on main (#202). Without them, regenerating on main
+	# reproduces the branch's manifest byte for byte, which is what
+	# checksums_preview.sh and the Checksums Verification workflow check
+	while IFS='|' read -r commit_hash commit_subject; do
 		# Checkout the file at this commit (to a temp location)
 		temp_file=$(mktemp)
 		if git show "$commit_hash:$filepath" >"$temp_file" 2>/dev/null; then
@@ -242,8 +249,6 @@ for filepath in "${all_files[@]}"; do
 
         {
           "checksum": "$checksum",
-          "commit": "$commit_hash",
-          "date": "$commit_date",
           "version": "$version",
           "is_latest": $is_latest
         }
@@ -251,7 +256,7 @@ EOF
 		else
 			rm -f "$temp_file"
 		fi
-	done < <(git log --format="%H|%aI|%s" --follow -- "$filepath")
+	done < <(git log --format="%H|%s" --follow -- "$filepath")
 
 	echo -n "]}"
 done

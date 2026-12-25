@@ -47,6 +47,101 @@ checksums_generate:
     echo "{{GREEN}}Generated .just/CHECKSUMS.json{{NORMAL}}"
     echo "Tracked files: $file_count"
 
+# Keep .just/CHECKSUMS.json at what main will regenerate after the squash
+# (#202). Runs from _pr-hook before every `just pr` / `just again` push: it
+# previews the squash onto main with the PR title (checksums_preview.sh) and,
+# when the manifest that would land differs, writes the regenerated one and
+# commits it on its own. The commit touches no tracked file, so the next run
+# is a no-op. Before that, a branch that changes a tracked file must carry
+# the matching `gh-process vX.Y` token in its title and a bumped header,
+# because the squash subject is the only place main reads the version from.
+# Silent in derived repos: clean_template removes the preview script.
+_checksums_autoregen:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    if [[ ! -f ".just/lib/checksums_preview.sh" ]]; then
+        exit 0
+    fi
+    # A derived repo that has not run clean_template yet still has the
+    # script, but its history has no manifest worth minting (#465)
+    if ! grep -q "fini-net/template-repo" .repo.toml 2>/dev/null; then
+        exit 0
+    fi
+
+    # A literal, not gh-process.just's release_branch: this module must
+    # also parse when it is imported on its own (the recipe fixtures do)
+    base_branch="main"
+    base="origin/$base_branch"
+    if ! git fetch --quiet origin "$base_branch"; then
+        echo "{{RED}}Error: could not fetch $base to preview the squash{{NORMAL}}"
+        exit 1
+    fi
+
+    # The title the squash will use: the open PR's, which may have been
+    # edited on GitHub, else the first commit's, as `just pr` sets it
+    title=""
+    if pr_json=$(gh pr view --json title,state 2>/dev/null) \
+        && [[ "$(jq -r .state <<<"$pr_json")" == "OPEN" ]]; then
+        title=$(jq -r .title <<<"$pr_json")
+    fi
+    if [[ -z "$title" ]]; then
+        title=$(git cherry -v "$base" HEAD | sed -e 's/^[+] [0-9a-f]* //' | head -1)
+    fi
+    if [[ -z "$title" ]]; then
+        # Nothing on the branch: nothing to squash, nothing to check
+        exit 0
+    fi
+
+    header=$(sed -n 's/^# PR create \(v[0-9][0-9.]*\)$/\1/p' .just/gh-process.just | head -1)
+    tracked_changed=$(git diff --name-only "$base"...HEAD -- \
+        '.just/*.just' '.just/lib/*.sh' '.just/lib/*.awk' ':(exclude).just/test/**')
+    if [[ -n "$tracked_changed" ]]; then
+        base_header=$(git show "$base:.just/gh-process.just" 2>/dev/null \
+            | sed -n 's/^# PR create \(v[0-9][0-9.]*\)$/\1/p' | head -1) || base_header=""
+        title_version=""
+        if [[ "$title" =~ v[0-9]+\.[0-9]+ ]]; then
+            title_version="${BASH_REMATCH[0]}"
+        fi
+        problem=""
+        if [[ -z "$header" ]]; then
+            problem="no '# PR create vX.Y' header found in .just/gh-process.just"
+        elif [[ "$header" == "$base_header" ]]; then
+            problem="the '# PR create $header' header is not bumped from $base"
+        elif [[ "$title_version" != "$header" || "$title" != *"gh-process $header"* ]]; then
+            problem="the title does not carry 'gh-process $header' as its first vX.Y token"
+        fi
+        if [[ -n "$problem" ]]; then
+            echo "{{RED}}Error: this branch changes CHECKSUMS-tracked files, but $problem{{NORMAL}}"
+            echo "  title: $title"
+            echo "  tracked files changed:"
+            while IFS= read -r path; do
+                echo "    $path"
+            done <<<"$tracked_changed"
+            echo "  main labels these files from the squash subject (the PR title), so it"
+            echo "  must name the bumped version - see 'Versioning .just/* changes' in CLAUDE.md"
+            exit 1
+        fi
+    fi
+
+    echo "{{BLUE}}Previewing the squash onto $base to check .just/CHECKSUMS.json...{{NORMAL}}"
+    preview=$(mktemp)
+    trap 'rm -f "$preview"' EXIT
+    rc=0
+    .just/lib/checksums_preview.sh --check "$base" "$title" >"$preview" || rc=$?
+    if [[ $rc -eq 0 ]]; then
+        echo "{{GREEN}}.just/CHECKSUMS.json already matches what main will regenerate{{NORMAL}}"
+        exit 0
+    fi
+    if [[ $rc -ne 3 ]]; then
+        echo "{{RED}}Error: the squash preview failed (exit $rc){{NORMAL}}"
+        exit 1
+    fi
+
+    cp "$preview" .just/CHECKSUMS.json
+    git commit --quiet -m "🔄 [just] regenerate CHECKSUMS for ${header:-the squash}" -- .just/CHECKSUMS.json
+    echo "{{GREEN}}Committed the regenerated .just/CHECKSUMS.json ($(git rev-parse --short HEAD)){{NORMAL}}"
+
 # After the file pass, template_update.sh checks the root justfile (#500).
 # A tracked module that is on disk with no import line is unreachable from
 # just, so the missing import? lines are listed and added only on a y. The

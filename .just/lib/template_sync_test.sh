@@ -788,6 +788,250 @@ dedupe_selftest() {
 	fi
 }
 
+# Shared scaffold for the #202 squash-preview self-tests: a sandbox repo
+# whose main holds a committed v9.8 sample module, a consistent manifest,
+# and (when asked) a bare origin to fetch from. Everything the preview
+# needs is COMMITTED, because the preview's worktree sees commits only.
+# The copies are of the CURRENT scripts and modules, so a regression in
+# any of them fails here.
+new_preview_repo() {
+	local dir="$1" with_origin="${2:-}"
+	mkdir -p "$dir/.just/lib"
+	cp "$SCRIPT_DIR/generate_checksums.sh" "$SCRIPT_DIR/common.sh" \
+		"$SCRIPT_DIR/checksums_preview.sh" "$dir/.just/lib/"
+	cp "$SCRIPT_DIR/../clean-template.just" "$SCRIPT_DIR/../template-sync.just" "$dir/.just/"
+	printf "import '.just/template-sync.just'\n" >"$dir/justfile"
+	printf '[urls]\ngit_ssh = "git@github.com:fini-net/template-repo.git"\n' >"$dir/.repo.toml"
+	printf '# PR create v9.8\n' >"$dir/.just/gh-process.just"
+	printf '# synthetic notes\n\n### v9.8 - base\n' >"$dir/.just/RELEASE_NOTES.md"
+	printf 'base state\n' >"$dir/.just/sample.just"
+	git -C "$dir" init -q
+	git -C "$dir" symbolic-ref HEAD refs/heads/main
+	git -C "$dir" add -A
+	sb_commit "$dir" "🤜 [just] gh-process v9.8 base"
+	(cd "$dir" && bash .just/lib/generate_checksums.sh) >"$dir/.just/CHECKSUMS.json" 2>/dev/null
+	git -C "$dir" add .just/CHECKSUMS.json
+	sb_commit "$dir" "🔄 [just] regenerate CHECKSUMS for v9.8"
+	if [[ -n "$with_origin" ]]; then
+		git init -q --bare "$dir.origin.git"
+		git -C "$dir" remote add origin "$dir.origin.git"
+		git -C "$dir" push -q origin main
+	fi
+}
+
+# Commit what is staged in sandbox $1 with subject $2, hooks and signing
+# off (a global core.hooksPath must not reach the sandbox)
+sb_commit() {
+	git -C "$1" -c user.email=selftest@local -c user.name=selftest \
+		-c commit.gpgsign=false -c core.hooksPath=/dev/null \
+		commit -qm "$2"
+}
+
+# The v9.9 feature branch: a tokened first commit that bumps the header
+# and notes, then a tokenless review fix
+add_feature_branch() {
+	local dir="$1"
+	git -C "$dir" checkout -qb feature
+	printf '# PR create v9.9\n' >"$dir/.just/gh-process.just"
+	printf '# synthetic notes\n\n### v9.9 - feature\n\n### v9.8 - base\n' >"$dir/.just/RELEASE_NOTES.md"
+	printf 'feature state\n' >"$dir/.just/sample.just"
+	git -C "$dir" add -A
+	sb_commit "$dir" "🤜 [just] gh-process v9.9 change"
+	printf 'feature state, fixed\n' >"$dir/.just/sample.just"
+	git -C "$dir" add -A
+	sb_commit "$dir" "fix a typo"
+}
+
+# squash_preview_selftest: pin checksums_preview.sh (#202). The preview
+# must equal what a real squash merge regenerates, byte for byte, even
+# when the branch carries a tokenless fix commit; the manifest must hold
+# no commit hash, date, or generation stamp; and --check must tell a
+# stale manifest (exit 3) from a current one (exit 0)
+squash_preview_selftest() {
+	local reasons=()
+	local root sb rc title="🤜 [just] gh-process v9.9 change"
+
+	if ! command -v git &>/dev/null || ! command -v jq &>/dev/null; then
+		if [[ "${CI:-}" == "true" ]]; then
+			echo -e "${RED}✗${NORMAL} squash_preview_selftest - git/jq missing in CI"
+			(( failed += 1 ))
+		else
+			echo -e "${YELLOW}!${NORMAL} squash_preview_selftest - git/jq not installed, squash-preview coverage skipped"
+		fi
+		return 0
+	fi
+
+	root=$(mktemp -d)
+	sb="$root/repo"
+	new_preview_repo "$sb"
+	add_feature_branch "$sb"
+
+	# Usage errors are exit 2, distinct from a mismatch
+	rc=0
+	(cd "$sb" && bash .just/lib/checksums_preview.sh main) >/dev/null 2>&1 || rc=$?
+	[[ $rc -eq 2 ]] || reasons+=("usage: one argument exited $rc (want 2)")
+
+	# The branch still carries main's v9.8 manifest: --check flags it
+	rc=0
+	(cd "$sb" && bash .just/lib/checksums_preview.sh --check main "$title") \
+		>"$root/preview.json" 2>"$root/err.txt" || rc=$?
+	[[ $rc -eq 3 ]] || reasons+=("stale manifest: --check exited $rc (want 3): $(tail -1 "$root/err.txt")")
+
+	if jq -e '[.. | objects | has("commit") or has("date") or has("generated_at")] | any' \
+		"$root/preview.json" >/dev/null 2>&1; then
+		reasons+=("preview still records commit/date/generated_at")
+	fi
+	local got
+	got=$(jq -c '.files[".just/sample.just"].versions | map(.version)' "$root/preview.json" 2>/dev/null || true)
+	[[ "$got" == '["v9.9","v9.8"]' ]] \
+		|| reasons+=("preview sample versions are $got (want [\"v9.9\",\"v9.8\"]: the tokenless fix must not mint an entry)")
+	if [[ -n "$(git -C "$sb" worktree list --porcelain | grep -c '^worktree' | grep -v '^1$' || true)" ]]; then
+		reasons+=("preview left a worktree behind")
+	fi
+
+	# Commit the preview on the branch: --check now passes
+	cp "$root/preview.json" "$sb/.just/CHECKSUMS.json"
+	git -C "$sb" add .just/CHECKSUMS.json
+	sb_commit "$sb" "update the manifest"
+	rc=0
+	(cd "$sb" && bash .just/lib/checksums_preview.sh --check main "$title") >/dev/null 2>"$root/err.txt" || rc=$?
+	[[ $rc -eq 0 ]] || reasons+=("current manifest: --check exited $rc (want 0): $(tail -1 "$root/err.txt")")
+
+	# The real squash merge regenerates exactly the preview
+	git -C "$sb" checkout -q main
+	git -C "$sb" merge --squash -q feature >/dev/null
+	sb_commit "$sb" "$title (#1)"
+	(cd "$sb" && bash .just/lib/generate_checksums.sh) >"$root/real.json" 2>/dev/null || true
+	cmp -s "$root/preview.json" "$root/real.json" \
+		|| reasons+=("preview differs from the manifest regenerated after a real squash")
+	cmp -s "$sb/.just/CHECKSUMS.json" "$root/real.json" \
+		|| reasons+=("main's committed manifest after the squash is not its regeneration")
+
+	rm -rf "$root"
+
+	if [[ ${#reasons[@]} -eq 0 ]]; then
+		echo -e "${GREEN}✓${NORMAL} squash_preview_selftest"
+		(( passed += 1 ))
+	else
+		echo -e "${RED}✗${NORMAL} squash_preview_selftest"
+		local reason
+		for reason in "${reasons[@]}"; do
+			echo "    $reason"
+		done
+		(( failed += 1 ))
+	fi
+}
+
+# autoregen_selftest: drive the real _checksums_autoregen recipe (#202)
+# in sandbox repos with a bare origin and a gh shim on PATH. It must
+# commit a stale manifest exactly once and then be a no-op, refuse a
+# title whose token does not match the header and an unbumped header
+# (committing nothing), and stay silent where the preview script is gone
+autoregen_selftest() {
+	local reasons=()
+	local root sb rc shim
+
+	if ! command -v git &>/dev/null || ! command -v jq &>/dev/null || ! command -v just &>/dev/null; then
+		if [[ "${CI:-}" == "true" ]]; then
+			echo -e "${RED}✗${NORMAL} autoregen_selftest - git/jq/just missing in CI"
+			(( failed += 1 ))
+		else
+			echo -e "${YELLOW}!${NORMAL} autoregen_selftest - git/jq/just not installed, autoregen coverage skipped"
+		fi
+		return 0
+	fi
+
+	root=$(mktemp -d)
+	# gh shim: an open PR titled $GH_TITLE when set, else no PR
+	shim="$root/shim"
+	mkdir -p "$shim"
+	cat >"$shim/gh" <<'SHIM'
+#!/usr/bin/env bash
+if [[ "$1 $2" == "pr view" && -n "${GH_TITLE:-}" ]]; then
+	jq -nc --arg t "$GH_TITLE" '{title: $t, state: "OPEN"}'
+	exit 0
+fi
+exit 1
+SHIM
+	chmod +x "$shim/gh"
+
+	run_autoregen() {
+		rc=0
+		(cd "$1" && PATH="$shim:$PATH" GH_TITLE="${2:-}" just _checksums_autoregen) \
+			>"$root/out.txt" 2>&1 || rc=$?
+	}
+	commit_count() {
+		git -C "$1" rev-list --count HEAD
+	}
+
+	# A stale manifest: one regenerate commit, touching only the
+	# manifest, then nothing on the second run
+	sb="$root/regen"
+	new_preview_repo "$sb" origin
+	add_feature_branch "$sb"
+	local before after subject files
+	before=$(commit_count "$sb")
+	run_autoregen "$sb"
+	after=$(commit_count "$sb")
+	[[ $rc -eq 0 ]] || reasons+=("stale manifest: recipe exited $rc: $(tail -1 "$root/out.txt")")
+	[[ $after -eq $((before + 1)) ]] || reasons+=("stale manifest: $((after - before)) new commits (want 1)")
+	subject=$(git -C "$sb" log -1 --format=%s)
+	[[ "$subject" == "🔄 [just] regenerate CHECKSUMS for v9.9" ]] \
+		|| reasons+=("stale manifest: commit subject is '$subject'")
+	files=$(git -C "$sb" diff-tree --no-commit-id --name-only -r HEAD)
+	[[ "$files" == ".just/CHECKSUMS.json" ]] || reasons+=("stale manifest: the commit touched '$files'")
+	run_autoregen "$sb"
+	[[ $rc -eq 0 ]] || reasons+=("second run: recipe exited $rc: $(tail -1 "$root/out.txt")")
+	[[ $(commit_count "$sb") -eq $after ]] || reasons+=("second run: committed again (want a no-op)")
+
+	# An open PR whose title names another version: refused, nothing committed
+	sb="$root/mismatch"
+	new_preview_repo "$sb" origin
+	add_feature_branch "$sb"
+	before=$(commit_count "$sb")
+	run_autoregen "$sb" "🤜 [just] gh-process v9.7 retitled"
+	[[ $rc -ne 0 ]] || reasons+=("title mismatch: recipe exited 0 (want a refusal)")
+	grep -q "first vX.Y token" "$root/out.txt" || reasons+=("title mismatch: no pointed message")
+	[[ $(commit_count "$sb") -eq $before ]] || reasons+=("title mismatch: committed anyway")
+
+	# A tracked change without a header bump: refused
+	sb="$root/unbumped"
+	new_preview_repo "$sb" origin
+	git -C "$sb" checkout -qb feature
+	printf 'feature state\n' >"$sb/.just/sample.just"
+	git -C "$sb" add -A
+	sb_commit "$sb" "🤜 [just] gh-process v9.8 forgot the bump"
+	before=$(commit_count "$sb")
+	run_autoregen "$sb"
+	[[ $rc -ne 0 ]] || reasons+=("unbumped header: recipe exited 0 (want a refusal)")
+	grep -q "not bumped" "$root/out.txt" || reasons+=("unbumped header: no pointed message")
+	[[ $(commit_count "$sb") -eq $before ]] || reasons+=("unbumped header: committed anyway")
+
+	# Derived-repo layout: no preview script, so a silent exit 0 before
+	# git or gh is ever touched (the workspace is not even a repo)
+	sb="$root/derived"
+	mkdir -p "$sb/.just"
+	cp "$SCRIPT_DIR/../template-sync.just" "$sb/.just/"
+	printf "import '.just/template-sync.just'\n" >"$sb/justfile"
+	run_autoregen "$sb"
+	[[ $rc -eq 0 ]] || reasons+=("derived layout: recipe exited $rc (want 0)")
+	[[ ! -s "$root/out.txt" ]] || reasons+=("derived layout: printed '$(head -1 "$root/out.txt")' (want silence)")
+
+	rm -rf "$root"
+
+	if [[ ${#reasons[@]} -eq 0 ]]; then
+		echo -e "${GREEN}✓${NORMAL} autoregen_selftest"
+		(( passed += 1 ))
+	else
+		echo -e "${RED}✗${NORMAL} autoregen_selftest"
+		local reason
+		for reason in "${reasons[@]}"; do
+			echo "    $reason"
+		done
+		(( failed += 1 ))
+	fi
+}
+
 # semver_selftest: pin the #436 release comparator beyond fixture reach.
 # The release fixtures exercise only a few comparator branches
 # (confirm, decline, stable-after-rc, equal +build, short form), so
@@ -1237,6 +1481,12 @@ main() {
 	# this coverage a regressed dedupe would mint duplicate same-
 	# version entries again (the #493 checksum-churn fix)
 	dedupe_selftest
+
+	# Drive the #202 squash preview and the _pr-hook autoregen recipe in
+	# sandbox repos: the committed manifest must be what main regenerates
+	# after the squash, and the hook must keep it there on its own
+	squash_preview_selftest
+	autoregen_selftest
 
 	# Pin the #436 release comparator's precedence rules beyond fixture
 	# reach: the release fixtures drive only a few compare branches,
