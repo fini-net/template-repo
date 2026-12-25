@@ -807,6 +807,14 @@ new_preview_repo() {
 	printf 'base state\n' >"$dir/.just/sample.just"
 	git -C "$dir" init -q
 	git -C "$dir" symbolic-ref HEAD refs/heads/main
+	# The recipe under test commits with plain `git commit`, so the sandbox
+	# needs an identity of its own: CI runners have none, and git on Linux
+	# will not invent one the way macOS git does from the hostname. Hooks
+	# and signing are off so a global setup cannot reach the sandbox
+	git -C "$dir" config user.name selftest
+	git -C "$dir" config user.email selftest@local
+	git -C "$dir" config commit.gpgsign false
+	git -C "$dir" config core.hooksPath /dev/null
 	git -C "$dir" add -A
 	sb_commit "$dir" "🤜 [just] gh-process v9.8 base"
 	(cd "$dir" && bash .just/lib/generate_checksums.sh) >"$dir/.just/CHECKSUMS.json" 2>/dev/null

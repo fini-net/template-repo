@@ -2,6 +2,14 @@
 # Generate versioned checksums for .just/*.just and .just/lib/*.sh files from git history
 set -euo pipefail
 
+# Byte-order collation for every sort below. The manifest lists files in
+# sorted order, and locales disagree on it: macOS en_US.UTF-8 sorts
+# cue_sync_test.sh before cue_sync.awk, the C locale the reverse. The
+# Checksums Verification workflow regenerates on a Linux runner and
+# compares byte for byte (#202), so the order must not depend on the
+# machine that generated it
+export LC_ALL=C
+
 # shellcheck source=.just/lib/common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 

@@ -41,6 +41,11 @@ carry the implementation details and review history.
   (and runs again when the title is edited). On `main` it regenerates and
   compares, which catches a rebase merge or a squash subject edited in the
   GitHub UI. It still has only read access.
+- **The generator sorts in byte order (`LC_ALL=C`).** The file order in the
+  manifest used to follow the machine's locale: macOS `en_US.UTF-8` lists
+  `cue_sync_test.sh` before `cue_sync.awk`, a Linux runner the reverse. The old
+  workflow never noticed, but a byte-for-byte reproduction check on a Linux
+  runner does, so a manifest generated on a Mac failed it.
 - **Derived repos see no change.** `clean_template` removes the preview script
   with the generator, and the hook stays silent without it.
 
