@@ -126,14 +126,18 @@ _checksums_autoregen:
 
     echo "{{BLUE}}Previewing the squash onto $base to check .just/CHECKSUMS.json...{{NORMAL}}"
     preview=$(mktemp)
-    trap 'rm -f "$preview"' EXIT
+    preview_err=$(mktemp)
+    trap 'rm -f "$preview" "$preview_err"' EXIT
     rc=0
-    .just/lib/checksums_preview.sh --check "$base" "$title" >"$preview" || rc=$?
+    .just/lib/checksums_preview.sh --check "$base" "$title" >"$preview" 2>"$preview_err" || rc=$?
     if [[ $rc -eq 0 ]]; then
         echo "{{GREEN}}.just/CHECKSUMS.json already matches what main will regenerate{{NORMAL}}"
         exit 0
     fi
+    # A mismatch (3) is what this recipe fixes, so its diff stays quiet;
+    # anything else is a real failure and shows the preview's stderr
     if [[ $rc -ne 3 ]]; then
+        cat "$preview_err"
         echo "{{RED}}Error: the squash preview failed (exit $rc){{NORMAL}}"
         exit 1
     fi
