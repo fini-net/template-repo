@@ -1,23 +1,15 @@
 #!/usr/bin/env bash
 # Shared utilities for template sync system
 
-# Validate a manifest filepath before any filesystem use
-# (guards update_from_template against path traversal from a
-# compromised or misconfigured manifest; see #347)
-# Worked example (#382), so the dense escaping below can't be broken
-# by a future "simplifying" edit:
-#   validate_filepath ".just/lib/common.sh"   -> accept
-#   validate_filepath ".just/..."             -> accept (odd but legal)
-#   validate_filepath ".just/../evil.sh"      -> reject (whole ".." segment)
-#   validate_filepath 'src/a\b.sh'            -> reject (not under .just/; backslash)
-#   validate_filepath $'.just/a\nb.sh'        -> reject (control char)
-# A single quote is accepted on purpose: call sites pass keys with
-# jq --arg, which is quote-safe - only " and \ break jq interpolation.
-validate_filepath() {
+# The checks validate_filepath and validate_cleaned_path share, kept in
+# one place so the two validators can't drift apart on the
+# security-relevant part (#507). Returns 1 for a path that holds a
+# backslash, a double quote, or a control character, or that has a
+# whole ".." segment; returns 0 otherwise. Callers add their own
+# charter checks around it.
+_reject_unsafe_path_chars_and_traversal() {
 	local filepath="$1"
 
-	# The sync system is chartered to manage only the .just/ tree
-	[[ "$filepath" == .just/* ]] || return 1
 	# Reject backslashes, embedded quotes, and control characters
 	# (control chars in a manifest key could spoof extra output lines;
 	# quotes and backslash also break jq interpolation)
@@ -30,6 +22,30 @@ validate_filepath() {
 	for segment in "${segments[@]}"; do
 		[[ "$segment" == ".." ]] && return 1
 	done
+
+	return 0
+}
+
+# Validate a manifest filepath before any filesystem use
+# (guards update_from_template against path traversal from a
+# compromised or misconfigured manifest; see #347)
+# Worked example (#382), so a future "simplifying" edit can't break
+# the dense escaping (it lives in
+# _reject_unsafe_path_chars_and_traversal above):
+#   validate_filepath ".just/lib/common.sh"   -> accept
+#   validate_filepath ".just/..."             -> accept (odd but legal)
+#   validate_filepath ".just/../evil.sh"      -> reject (whole ".." segment)
+#   validate_filepath 'src/a\b.sh'            -> reject (not under .just/; backslash)
+#   validate_filepath $'.just/a\nb.sh'        -> reject (control char)
+# A single quote is accepted on purpose: call sites pass keys with
+# jq --arg, which is quote-safe - only " and \ break jq interpolation.
+validate_filepath() {
+	local filepath="$1"
+
+	# The sync system is chartered to manage only the .just/ tree
+	[[ "$filepath" == .just/* ]] || return 1
+	# Shared character and traversal checks (#507)
+	_reject_unsafe_path_chars_and_traversal "$filepath" || return 1
 
 	return 0
 }
@@ -67,18 +83,8 @@ validate_cleaned_path() {
 	# subtree rather than a file, and rm -rf would take the whole
 	# directory
 	[[ "$filepath" != */ && "$filepath" != *//* ]] || return 1
-	# Reject backslashes, embedded quotes, and control characters
-	# (control chars in a manifest entry could spoof extra output
-	# lines; quotes and backslash also break jq interpolation)
-	[[ ! "$filepath" =~ [\\\"[:cntrl:]] ]] || return 1
-	# Reject any .. path segment (whole segments only; a filename
-	# like "..." is odd but legal, not a traversal)
-	local -a segments=()
-	IFS='/' read -ra segments <<< "$filepath"
-	local segment
-	for segment in "${segments[@]}"; do
-		[[ "$segment" == ".." ]] && return 1
-	done
+	# Shared character and traversal checks (#507)
+	_reject_unsafe_path_chars_and_traversal "$filepath" || return 1
 
 	# The clean_template removal charter
 	[[ "$filepath" == .just/* ]] && return 0

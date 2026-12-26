@@ -247,9 +247,15 @@
 ]},
     ".just/copilot.just": {"versions": [
         {
+          "checksum": "1becb26503827611f3027d3bc22fc91bbe83f0ad5fdb3fad357aa1e654461a86",
+          "version": "v13.0",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "6e7e7a2981461c18957afad105fe250631e65343d9f1a94dce778ec9fda8ec34",
           "version": "v12.2",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -405,9 +411,15 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
+          "checksum": "8dc1d3728311ad2911821bf6ad4397a80a0595f98f16d032b79a77e88fd79a77",
+          "version": "v13.0",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "e6fe9a0c3fe3f62a354f871fc0759605b2a61c8f5a549feb0bef6688fd8ac074",
           "version": "v12.9",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1374,9 +1386,15 @@
 ]},
     ".just/lib/common.sh": {"versions": [
         {
+          "checksum": "cfa795a6e9023f5f5d8fb80759b265ffb82ff1aee62bed696f5540f75bdf6b08",
+          "version": "v13.0",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "ac2de15a62e1fb1e14f17d0020081ae282bea3f8326e0084d39c0624adffba7c",
           "version": "v11.9",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1758,9 +1776,15 @@
 ]},
     ".just/lib/repo_urls.sh": {"versions": [
         {
+          "checksum": "a83f31faf78427541b0278baf44a252e545763412f4d5accd4c251c7c5cf1e85",
+          "version": "v13.0",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "2c34869c8188f0da197fe7ae4898c4c14997536f7011b2a334725e3e7bb329fc",
           "version": "v11.9",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1804,9 +1828,15 @@
 ]},
     ".just/lib/template_sync_test.sh": {"versions": [
         {
+          "checksum": "4bcc97b38fc7534f828ebf0e57837804dbac6e682aacdf42e7b26c07612c1e13",
+          "version": "v13.0",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "0b9e1029d2eed6ea2cd35465f3cef7b5443ae9923a7f01b7efd73045031f2a8a",
           "version": "v12.9",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1907,9 +1937,15 @@
 ]},
     ".just/lib/template_update.sh": {"versions": [
         {
+          "checksum": "3010f4562a41915be471d15880f6031b7d928faeda650f26e8adca7d2661431d",
+          "version": "v13.0",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "bf44c13f0f78a4c3cd3a3a04d7749a29d0fa5425da40d543154cdcf2ffd57eec",
           "version": "v12.7",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {

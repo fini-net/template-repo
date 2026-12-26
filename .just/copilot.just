@@ -546,7 +546,7 @@ copilot_rollback:
                 timestamp="${BASH_REMATCH[2]}"
             else
                 # Unrecognized format: skip loudly rather than guess a path
-                echo "{{YELLOW}}Warning: skipping unparseable backup name: $filename{{NORMAL}}"
+                echo "{{YELLOW}}Warning: skipping unparsable backup name: $filename{{NORMAL}}"
                 continue
             fi
             # URL-decode the safe path back to original file path
