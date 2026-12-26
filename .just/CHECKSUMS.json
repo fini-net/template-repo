@@ -411,7 +411,7 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
-          "checksum": "05ab7f9c06ea35a19902b7dc95847db38a2a9d2edb4bb9c09bef9878e4bcb930",
+          "checksum": "8dc1d3728311ad2911821bf6ad4397a80a0595f98f16d032b79a77e88fd79a77",
           "version": "v13.0",
           "is_latest": true
         }
@@ -1386,7 +1386,7 @@
 ]},
     ".just/lib/common.sh": {"versions": [
         {
-          "checksum": "986715c3dd8504a73e6b627168388371b88da8aa143f7e40f39ab5d021705dd9",
+          "checksum": "cfa795a6e9023f5f5d8fb80759b265ffb82ff1aee62bed696f5540f75bdf6b08",
           "version": "v13.0",
           "is_latest": true
         }
