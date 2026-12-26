@@ -29,8 +29,9 @@ _reject_unsafe_path_chars_and_traversal() {
 # Validate a manifest filepath before any filesystem use
 # (guards update_from_template against path traversal from a
 # compromised or misconfigured manifest; see #347)
-# Worked example (#382), so the dense escaping in the helper above can't be broken
-# by a future "simplifying" edit:
+# Worked example (#382), so a future "simplifying" edit can't break
+# the dense escaping (it lives in
+# _reject_unsafe_path_chars_and_traversal above):
 #   validate_filepath ".just/lib/common.sh"   -> accept
 #   validate_filepath ".just/..."             -> accept (odd but legal)
 #   validate_filepath ".just/../evil.sh"      -> reject (whole ".." segment)

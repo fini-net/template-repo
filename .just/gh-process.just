@@ -597,7 +597,7 @@ release rel_version:
             # Unparsable latest tag: derived repos may carry legacy
             # schemes outside the grammar - warn and skip, never
             # block on an existing tag's shape (#436 design notes).
-            echo "{{YELLOW}}Warning: latest release tag '$latest_tag' is not a parseable version - skipping version order check{{NORMAL}}"
+            echo "{{YELLOW}}Warning: latest release tag '$latest_tag' is not a parsable version - skipping version order check{{NORMAL}}"
         elif [[ "$cmp_result" != "1" ]]; then
             echo "{{RED}}Warning: $rel_version does not advance past the latest release $latest_tag{{NORMAL}}"
             if [[ "$cmp_result" == "0" ]]; then

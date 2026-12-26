@@ -24,6 +24,10 @@ carry the implementation details and review history.
 - **Behavior change: the `copilot_rollback` warning text.** A backup file
   whose name it can't parse now gets `Warning: skipping unparsable backup
   name: ...`. Anything that greps for the old spelling needs updating.
+- **Behavior change: the `release` warning text.** For consistency, a latest
+  tag that isn't a version now gets `is not a parsable version` instead of
+  "parseable" (codespell accepts both, but the file used both spellings; from
+  the Claude review of #526).
 - **`common.sh` validators share one helper (#507).** `validate_filepath` and
   `validate_cleaned_path` had the same character and `..` segment checks
   copied into both, and jscpd flagged that as a clone. Both now call
