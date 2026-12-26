@@ -357,6 +357,12 @@ test_fingerprint_covers_environment() {
 	[[ "$fp1" != "$fp2" ]] \
 		|| problems+="fingerprint insensitive to an XDG rc file; "
 
+	# with neither HOME nor XDG_CONFIG_HOME set the XDG rc is skipped
+	# (no /.config fallback, #518) and the fingerprint still works
+	fp2=$(unset HOME XDG_CONFIG_HOME; cd "$ws" && stamp_fingerprint) \
+		|| problems+="no-HOME fingerprint failed; "
+	[[ -n "$fp2" ]] || problems+="no-HOME fingerprint empty; "
+
 	report_recipe_case "$label" "$problems" "library fingerprint in $ws"
 	rm -rf "$ws"
 }

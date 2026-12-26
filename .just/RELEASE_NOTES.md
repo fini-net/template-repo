@@ -8,6 +8,39 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v13.1 - failed fetches say why, and the last #518 nits (2026-12-26)
+
+- Fixes issue [#518](https://github.com/fini-net/template-repo/issues/518),
+  the small items left over from the v12.0-v12.4 review sweep. Its other three
+  items shipped in v12.5, v12.6 and v12.8.
+
+- **Behavior change: a failed fetch now shows curl's reason.**
+  `checksums_verify`, `checksums_diff`, `reclean` and the manifest fetch in
+  `update_from_template` used to throw curl's stderr away and print only a
+  generic "Failed to fetch" line. curl's one-line reason (DNS, 404, TLS) now
+  comes first, the same way `hooks_install` already does it. The
+  `update_from_template` manifest fetch prints it once per retry. The
+  release-notes fetch at the end of a sync stays quiet, since it's only a
+  nice-to-have.
+- **No `/.config` fallback for the shellcheck stamp.** With both `HOME` and
+  `XDG_CONFIG_HOME` unset, `shellcheck_stamp.sh` used to look for
+  `/.config/shellcheckrc`. Now it skips the XDG rc, as it already did for
+  `$HOME/.shellcheckrc`.
+- **`reclean`'s doc comment covers two quirks of `each`.** A manifest
+  literally named `each` has to be passed as `./each`. And in each-mode, file
+  removals happen as you answer, while import lines are stripped together
+  after the last prompt, so an interrupted run is part-way applied.
+- **Renovate patterns now match (not a `.just` file).** The regex managers in
+  `.github/renovate.json` had undelimited `managerFilePatterns`, which Renovate
+  reads as globs, so they never matched a file. The markdownlint-cli2 pin
+  reminder from v12.6 had never fired. The patterns are wrapped in `/.../`
+  now, and the redundant `just-version` manager is gone, since the built-in
+  GitHub Actions manager already bumps `setup-just` (#520). That manager
+  names the dep `just`, so the `casey/just` entry in the release-age rule
+  matched nothing and is gone too (the GitHub Actions rule already waits 3
+  days). A local `renovate --dry-run=extract` now finds actionlint, pyflakes,
+  and markdownlint-cli2 at its pinned digest.
+
 ### v13.0 - downstream linters stop tripping on synced files (2026-12-25)
 
 - Fixes issues [#506](https://github.com/fini-net/template-repo/issues/506),
