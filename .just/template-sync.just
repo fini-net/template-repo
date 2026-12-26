@@ -197,7 +197,7 @@ checksums_verify:
     trap cleanup EXIT
 
     echo "{{BLUE}}Fetching manifest...{{NORMAL}}"
-    if ! curl -sSL -f "$TEMPLATE_URL/.just/CHECKSUMS.json" -o "$MANIFEST_FILE" 2>/dev/null; then
+    if ! curl -sSL -f "$TEMPLATE_URL/.just/CHECKSUMS.json" -o "$MANIFEST_FILE"; then
         echo "{{RED}}Error: Failed to fetch manifest{{NORMAL}}"
         exit 1
     fi
@@ -304,7 +304,7 @@ checksums_diff filepath:
     fi
 
     echo "{{BLUE}}Fetching latest template version...{{NORMAL}}"
-    if ! curl -sSL -f "$TEMPLATE_URL/$filepath" -o "$temp_file" 2>/dev/null; then
+    if ! curl -sSL -f "$TEMPLATE_URL/$filepath" -o "$temp_file"; then
         echo "{{RED}}Error: Failed to fetch template version{{NORMAL}}"
         exit 1
     fi
@@ -335,6 +335,13 @@ checksums_diff filepath:
 # arguments through raw under [positional-arguments], so
 # `just reclean each` and `just reclean manifest.json each` are the
 # only spellings (there is no `each=true` named-argument form).
+# A bare `each` in the first slot is always the token, so a local
+# manifest literally named `each` has to be passed as `./each`.
+# In each-mode, file removals happen as each prompt is answered, but
+# the import lines are asked about first and stripped together after
+# the last answer (the .gitattributes and SUPPORT.md fixes follow), so
+# a run interrupted at a prompt leaves some fixes applied and the rest
+# not (#518).
 # [positional-arguments] keeps this recipe self-contained in derived
 # repos, whose root justfile lacks `set positional-arguments` (#367)
 [group('Template Maintenance')]
@@ -428,7 +435,7 @@ reclean manifest='' each='':
         MANIFEST_FILE=$(mktemp)
         MANIFEST_SOURCE="$MANIFEST_FILE"
         echo "{{BLUE}}Fetching template manifest...{{NORMAL}}"
-        if ! curl -sSL -f "$TEMPLATE_URL/.just/CHECKSUMS.json" -o "$MANIFEST_FILE" 2>/dev/null; then
+        if ! curl -sSL -f "$TEMPLATE_URL/.just/CHECKSUMS.json" -o "$MANIFEST_FILE"; then
             echo "{{RED}}Error: Failed to fetch manifest{{NORMAL}}"
             exit 1
         fi

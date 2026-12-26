@@ -127,7 +127,7 @@ fetch_manifest() {
 	echo "Fetching manifest from template-repo..."
 
 	while [[ $attempt -le $max ]]; do
-		if curl -sSL -f "$MANIFEST_URL" -o "$MANIFEST_FILE" 2>/dev/null; then
+		if curl -sSL -f "$MANIFEST_URL" -o "$MANIFEST_FILE"; then
 			# Validate JSON structure
 			if ! jq -e '.schema_version' "$MANIFEST_FILE" >/dev/null 2>&1; then
 				echo -e "${RED}Error: Invalid manifest format${NORMAL}" >&2

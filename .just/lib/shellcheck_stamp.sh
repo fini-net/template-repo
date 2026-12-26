@@ -105,9 +105,16 @@ stamp_fingerprint() {
 	fi
 	# the tool also honors an XDG config file - the rc at
 	# ${XDG_CONFIG_HOME:-$HOME/.config}/shellcheckrc - same treatment
-	# as the HOME rc (#483 review round 8)
-	local xdg_rc="${XDG_CONFIG_HOME:-${HOME:-}/.config}/shellcheckrc"
-	if [[ -f "$xdg_rc" ]]; then
+	# as the HOME rc (#483 review round 8). With neither variable set
+	# there is no XDG path at all, rather than a /.config fallback
+	# (#518)
+	local xdg_rc=""
+	if [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+		xdg_rc="$XDG_CONFIG_HOME/shellcheckrc"
+	elif [[ -n "${HOME:-}" ]]; then
+		xdg_rc="$HOME/.config/shellcheckrc"
+	fi
+	if [[ -n "$xdg_rc" && -f "$xdg_rc" ]]; then
 		inputs+=("$xdg_rc")
 	fi
 	# empty-array expansion under set -u crashes bash 3.2 (macOS) -
