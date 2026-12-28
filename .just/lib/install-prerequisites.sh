@@ -171,8 +171,8 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
 			# git ls-remote https://github.com/DavidAnson/markdownlint-cli2
 			# refs/tags/vX.Y.Z prints the commit SHA directly - no
 			# dereference needed (review rounds on #462).
-			# renovate: markdownlint-cli2 v0.24.1
-			elif command -v npm &>/dev/null && npm install -g github:DavidAnson/markdownlint-cli2#c01a1853c19b175aee6a09f24e2ad9b748c485ad; then
+			# renovate: markdownlint-cli2 v0.25.0
+			elif command -v npm &>/dev/null && npm install -g github:DavidAnson/markdownlint-cli2#f9ea9a3fc0aa417e7aa0eef0d2477acbc75278c3; then
 				INSTALL_SUCCESS+=("markdownlint-cli2")
 				echo -e "${YELLOW}Installed markdownlint-cli2 via npm (brew install failed)${NC}"
 			else
