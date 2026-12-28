@@ -8,6 +8,24 @@ carry the implementation details and review history.
 
 ## December 2026
 
+### v13.2 - markdownlint-cli2 v0.25.0, with the version ceremony #531 skipped (2026-12-28)
+
+- Finishes Renovate's PR [#531](https://github.com/fini-net/template-repo/pull/531),
+  which merged without the version bump, release-notes entry and manifest
+  update that a change to a CHECKSUMS-tracked file needs.
+
+- **`install-prerequisites.sh` installs markdownlint-cli2 v0.25.0.** The macOS
+  npm fallback is pinned to the v0.25.0 commit SHA (`f9ea9a3`), up from v0.24.1.
+  Nothing else about the install changed.
+- **The manifest gets a real version for the new state.** The generator labels
+  each file state from the subject of the commit that made it, and #531's
+  subject ends in "to v0.25.0", so regenerating would have labeled the state
+  `v0.25`. This release changes the same file (the pin comment's stale
+  `@0.24.1` example, plus a note on what to do when a Renovate bump merges
+  as-is), so the latest entry is `v13.2`. The #531 state is still in history,
+  labeled `v0.25` and never `is_latest`. No derived repo can hold it, since no
+  manifest on `main` ever listed it.
+
 ### v13.1 - failed fetches say why, and the last #518 nits (2026-12-26)
 
 - Fixes issue [#518](https://github.com/fini-net/template-repo/issues/518),
