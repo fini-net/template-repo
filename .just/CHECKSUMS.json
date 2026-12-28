@@ -411,9 +411,15 @@
 ]},
     ".just/gh-process.just": {"versions": [
         {
+          "checksum": "e1c0b91e56ab2a46993d607978fff4cdadc37abeeb9875639ddac4e21e92266f",
+          "version": "v13.2",
+          "is_latest": true
+        }
+,
+        {
           "checksum": "e33e59e96dcda1cb3cb5c4751fcc96947f4e679e49a886ff74ce10fbc12b93d5",
           "version": "v13.1",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
@@ -1676,9 +1682,21 @@
 ]},
     ".just/lib/install-prerequisites.sh": {"versions": [
         {
+          "checksum": "14fdc85373369f3fada86dc78caa2d1ca26d27f1ce7ed9b2387f8b7bc0601113",
+          "version": "v13.2",
+          "is_latest": true
+        }
+,
+        {
+          "checksum": "9ee4ca12a7573710b64022253633cb282b7f7cc2d63c2b6d0f57f3945b629598",
+          "version": "v0.25",
+          "is_latest": false
+        }
+,
+        {
           "checksum": "d3b4d9803f4be161b454b0d4ae6cdede7b04f5066497ee4d98b9062029c8a364",
           "version": "v12.6",
-          "is_latest": true
+          "is_latest": false
         }
 ,
         {
