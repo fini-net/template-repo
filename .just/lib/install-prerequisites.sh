@@ -158,7 +158,7 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
 			# Scorecard's Pinned-Dependencies check sees a hash-pinned install
 			# (#447). The spec must stay unquoted - Scorecard's shell parser
 			# re-adds quotes to quoted arguments, and its `github:` prefix
-			# match then fails. Version pinning alone (markdownlint-cli2@0.24.1)
+			# match then fails. Version pinning alone (markdownlint-cli2@0.25.0)
 			# never satisfies the heuristic either; only `npm ci` or a git URL
 			# with a 40-hex commit SHA does. The SHA updates by hand when the
 			# pinned release changes - which is what "pinned" means. Renovate
@@ -166,8 +166,12 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
 			# .github/renovate.json reads the version from the marker line
 			# below and rewrites it and the SHA together. That PR touches a
 			# CHECKSUMS-tracked file, so it cannot merge as-is - finish the
-			# version ceremony on it by hand. To check or bump by hand: the
-			# upstream tags are lightweight, so
+			# version ceremony on it by hand. If one merges anyway (#531 did),
+			# the follow-up PR must change this file too: the manifest labels
+			# each state from the subject of the commit that made it, and a
+			# Renovate subject reads "to vX.Y.Z", so only a newer state under
+			# a gh-process vX.Y title gets a real version. To check or bump by
+			# hand: the upstream tags are lightweight, so
 			# git ls-remote https://github.com/DavidAnson/markdownlint-cli2
 			# refs/tags/vX.Y.Z prints the commit SHA directly - no
 			# dereference needed (review rounds on #462).
